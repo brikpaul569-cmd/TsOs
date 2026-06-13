@@ -1,0 +1,102 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document } from 'mongoose';
+import { UserRole, DriverVehicleType } from '@trasteos/shared';
+
+@Schema({ _id: false })
+export class Vehicle {
+  @Prop({ required: false })
+  plate?: string;
+
+  @Prop({ required: false })
+  brand?: string;
+
+  @Prop({ required: false })
+  model?: string;
+}
+
+@Schema({ timestamps: true })
+export class User extends Document {
+  @Prop({ required: true })
+  name: string;
+
+  @Prop({ required: true, unique: true, index: true, lowercase: true, trim: true })
+  email: string;
+
+  @Prop({ required: true, select: false })
+  passwordHash: string;
+
+  @Prop({ required: true })
+  phone: string;
+
+  @Prop({ required: true, type: String, enum: UserRole })
+  role: UserRole;
+
+  @Prop({ type: Vehicle, required: false })
+  vehicle?: Vehicle;
+
+  @Prop({ type: String, enum: DriverVehicleType, required: false })
+  vehicleType?: DriverVehicleType;
+
+  @Prop({ required: false })
+  vehiclePlate?: string;
+
+  @Prop({ required: false })
+  vehicleBrand?: string;
+
+  @Prop({ required: false })
+  vehicleColor?: string;
+
+  @Prop({ required: false })
+  cargoCapacity?: number;
+
+  @Prop({ default: false })
+  available: boolean;
+
+  @Prop({ default: 0 })
+  rating: number;
+
+  @Prop({ default: false })
+  isApproved: boolean;
+
+  @Prop({ default: false })
+  isActiveDriver: boolean;
+
+  @Prop({
+    type: [{
+      filename: String,
+      url: String,
+      type: String,
+      uploadedAt: Date,
+      verified: Boolean,
+    }],
+    default: [],
+  })
+  documents?: Array<{
+    filename: string;
+    url: string;
+    type?: string;
+    uploadedAt?: Date;
+    verified?: boolean;
+  }>;
+
+  @Prop({
+    type: {
+      type: String,
+      enum: ['Point'],
+      default: 'Point'
+    },
+    coordinates: {
+      type: [Number],
+      default: [0, 0]
+    }
+  })
+  lastLocation: {
+    type: string;
+    coordinates: [number, number];
+  };
+}
+
+export const UserSchema = SchemaFactory.createForClass(User);
+
+// Registrar el índice geoespacial 2dsphere en lastLocation
+UserSchema.index({ lastLocation: '2dsphere' });

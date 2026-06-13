@@ -1,0 +1,87 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:get_it/get_it.dart';
+
+import '../network/api_client.dart';
+import '../../features/auth/data/datasources/auth_remote_datasource.dart';
+import '../../features/auth/data/repositories/auth_repository_impl.dart';
+import '../../features/auth/domain/repositories/auth_repository.dart';
+import '../../features/auth/domain/usecases/login_usecase.dart';
+import '../../features/auth/domain/usecases/get_cached_user_usecase.dart';
+import '../../features/auth/domain/usecases/logout_usecase.dart';
+import '../../features/auth/presentation/cubit/auth_cubit.dart';
+import '../../features/socket/data/socket_service.dart';
+import '../../features/socket/presentation/cubit/socket_cubit.dart';
+import '../../features/maps/data/datasources/maps_remote_datasource.dart';
+import '../../features/maps/presentation/cubit/map_cubit.dart';
+
+/// Service locator global.
+final sl = GetIt.instance;
+
+/// Registra todas las dependencias de la app.
+///
+/// Llamado una sola vez desde [main] antes de [runApp].
+Future<void> initializeDependencies() async {
+  // ────────────────────────────────────────────
+  //  CORE
+  // ────────────────────────────────────────────
+  const storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+  sl.registerLazySingleton<FlutterSecureStorage>(() => storage);
+
+  sl.registerLazySingleton<ApiClient>(
+    () => ApiClient(storage: sl<FlutterSecureStorage>()),
+  );
+
+  // ────────────────────────────────────────────
+  //  FEATURE: AUTH
+  // ────────────────────────────────────────────
+
+  // Datasources
+  sl.registerLazySingleton<AuthRemoteDatasource>(
+    () => AuthRemoteDatasource(apiClient: sl<ApiClient>()),
+  );
+
+  // Repositories
+  sl.registerLazySingleton<AuthRepository>(
+    () => AuthRepositoryImpl(
+      remoteDatasource: sl<AuthRemoteDatasource>(),
+      secureStorage: sl<FlutterSecureStorage>(),
+    ),
+  );
+
+  // Use Cases
+  sl.registerLazySingleton(() => LoginUseCase(sl<AuthRepository>()));
+  sl.registerLazySingleton(() => GetCachedUserUseCase(sl<AuthRepository>()));
+  sl.registerLazySingleton(() => LogoutUseCase(sl<AuthRepository>()));
+
+  // Cubit
+  sl.registerFactory(
+    () => AuthCubit(
+      loginUseCase: sl<LoginUseCase>(),
+      getCachedUserUseCase: sl<GetCachedUserUseCase>(),
+      logoutUseCase: sl<LogoutUseCase>(),
+      authRepository: sl<AuthRepository>(),
+    ),
+  );
+
+  // ────────────────────────────────────────────
+  //  FEATURE: SOCKET
+  // ────────────────────────────────────────────
+  sl.registerLazySingleton<SocketService>(
+    () => SocketService(storage: sl<FlutterSecureStorage>()),
+  );
+
+  sl.registerFactory(
+    () => SocketCubit(socketService: sl<SocketService>()),
+  );
+
+  // ────────────────────────────────────────────
+  //  FEATURE: MAPS
+  // ────────────────────────────────────────────
+  sl.registerLazySingleton<MapsRemoteDatasource>(
+    () => MapsRemoteDatasource(apiClient: sl<ApiClient>()),
+  );
+
+  sl.registerFactory(() => MapCubit(mapsDatasource: sl<MapsRemoteDatasource>()));
+}

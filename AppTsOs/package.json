@@ -1,0 +1,18 @@
+{
+  "name": "apptsos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Monorepo para la plataforma de trasteos cortos estilo Uber",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build -w @trasteos/shared",
+    "build:backend": "npm run build -w @trasteos/backend",
+    "start:backend": "npm run start:dev -w @trasteos/backend"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

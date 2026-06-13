@@ -1,0 +1,81 @@
+name: trasteos_express_frontend
+description: >
+  Trasteos Express — Plataforma bajo demanda tipo Uber para mudanzas en Bogotá.
+  Desarrollado por Brikman Paul Morales Lancheros.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.7.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # ── Navegación ──
+  go_router: ^15.1.2
+
+  # ── Estado (BLoC / Cubit) ──
+  flutter_bloc: ^9.1.1
+  bloc: ^9.0.0
+  equatable: ^2.0.7
+
+  # ── Networking ──
+  dio: ^5.8.0+1
+  socket_io_client: ^3.0.2
+
+  # ── Mapas ──
+  google_maps_flutter: ^2.12.1
+
+  # ── Almacenamiento seguro (JWT) ──
+  flutter_secure_storage: ^9.2.4
+
+  # ── Inyección de dependencias ──
+  get_it: ^8.0.3
+  injectable: ^2.5.0
+
+  # ── Funcionales / Utilidades ──
+  dartz: ^0.10.1
+  json_annotation: ^4.9.0
+  intl: ^0.20.2
+  geolocator: ^13.0.2
+  permission_handler: ^11.3.1
+  connectivity_plus: ^6.1.4
+  cached_network_image: ^3.4.1
+  shimmer: ^3.0.0
+  flutter_animate: ^4.5.2
+  google_fonts: ^6.2.1
+  flutter_svg: ^2.0.17
+
+  # ── UI / Material ──
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^5.0.0
+  build_runner: ^2.4.15
+  json_serializable: ^6.9.5
+  injectable_generator: ^2.7.0
+  bloc_test: ^10.0.0
+  mocktail: ^1.0.4
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/animations/
+
+  # fonts:
+  #   - family: Inter
+  #     fonts:
+  #       - asset: assets/fonts/Inter-Regular.ttf
+  #       - asset: assets/fonts/Inter-Medium.ttf
+  #         weight: 500
+  #       - asset: assets/fonts/Inter-SemiBold.ttf
+  #         weight: 600
+  #       - asset: assets/fonts/Inter-Bold.ttf
+  #         weight: 700

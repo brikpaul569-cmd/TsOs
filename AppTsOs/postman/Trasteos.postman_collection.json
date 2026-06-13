@@ -1,0 +1,115 @@
+{
+  "info": {
+    "name": "Trasteos Backend",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "token", "value": "" },
+    { "key": "serviceId", "value": "" },
+    { "key": "driverId", "value": "" },
+    { "key": "userId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/auth/login",
+        "body": { "mode": "raw", "raw": "{\n  \"email\": \"user1@example.com\",\n  \"password\": \"seed1234\"\n}" }
+      }
+    },
+    {
+      "name": "Quote",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/services/quote",
+        "body": { "mode": "raw", "raw": "{\n  \"origin\": { \"type\": \"Point\", \"coordinates\": [-74.08175,4.60971] },\n  \"destination\": { \"type\": \"Point\", \"coordinates\": [-74.07000,4.61000] },\n  \"vehicleType\": \"MEDIUM\"\n}" }
+      }
+    },
+    {
+      "name": "Create Service",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": "{{baseUrl}}/services",
+        "body": { "mode": "raw", "raw": "{\n  \"origin\": { \"type\": \"Point\", \"coordinates\": [-74.08175,4.60971] },\n  \"destination\": { \"type\": \"Point\", \"coordinates\": [-74.07000,4.61000] },\n  \"originAddress\": \"Origen ejemplo\",\n  \"destinationAddress\": \"Destino ejemplo\",\n  \"vehicleType\": \"MEDIUM\",\n  \"totalPrice\": 30000,\n  \"userId\": \"{{userId}}\"\n}" }
+      }
+    },
+    {
+      "name": "Search Drivers",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": "{{baseUrl}}/services/search-drivers",
+        "body": { "mode": "raw", "raw": "{\n  \"origin\": { \"type\": \"Point\", \"coordinates\": [-74.08175,4.60971] },\n  \"maxDistanceMeters\": 10000\n}" }
+      }
+    },
+    {
+      "name": "Assign Driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": "{{baseUrl}}/services/{{serviceId}}/assign-driver",
+        "body": { "mode": "raw", "raw": "{\n  \"driverId\": \"{{driverId}}\"\n}" }
+      }
+    },
+    {
+      "name": "Driver Response",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": "{{baseUrl}}/services/{{serviceId}}/driver-response",
+        "body": { "mode": "raw", "raw": "{\n  \"accept\": true\n}" }
+      }
+    },
+    {
+      "name": "Driver Update Location",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": "{{baseUrl}}/services/driver/location",
+        "body": { "mode": "raw", "raw": "{\n  \"origin\": { \"type\": \"Point\", \"coordinates\": [-74.08100,4.60990] },\n  \"serviceId\": \"{{serviceId}}\"\n}" }
+      }
+    },
+    {
+      "name": "Get Service",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": "{{baseUrl}}/services/{{serviceId}}"
+      }
+    },
+    {
+      "name": "Update Service Status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{token}}" }
+        ],
+        "url": "{{baseUrl}}/services/{{serviceId}}/status",
+        "body": { "mode": "raw", "raw": "{\n  \"status\": \"ASSIGNED\"\n}" }
+      }
+    }
+  ]
+}

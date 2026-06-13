@@ -1,0 +1,192 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document } from 'mongoose';
+import { ServiceStatus, ServiceType } from '@trasteos/shared';
+
+@Schema({ _id: false })
+export class LargeInventoryItem {
+  @Prop({ required: true, trim: true })
+  type: string;
+
+  @Prop({ required: true, min: 1 })
+  quantity: number;
+
+  @Prop({ default: false })
+  requiresDisassembly?: boolean;
+}
+
+@Schema({ _id: false })
+export class ServiceInventory {
+  @Prop({ required: true, min: 0 })
+  rooms: number;
+
+  @Prop({ type: [LargeInventoryItem], default: [] })
+  largeItems: LargeInventoryItem[];
+
+  @Prop({ required: true, min: 0 })
+  boxesEstimated: number;
+
+  @Prop({ required: true })
+  hasFragileItems: boolean;
+
+  @Prop({ required: true })
+  hasStairsOrigin: boolean;
+
+  @Prop({ required: true })
+  hasStairsDestination: boolean;
+
+  @Prop({ required: false, min: 0 })
+  floorOrigin?: number;
+
+  @Prop({ required: false, min: 0 })
+  floorDestination?: number;
+
+  @Prop({ required: false })
+  elevatorOrigin?: boolean;
+
+  @Prop({ required: false })
+  elevatorDestination?: boolean;
+}
+
+export enum ServiceEvidenceType {
+  LOADING = 'LOADING',
+  UNLOADING = 'UNLOADING',
+  DAMAGE = 'DAMAGE',
+  DISPUTE = 'DISPUTE',
+  COMPLETION = 'COMPLETION',
+}
+
+@Schema({ _id: false })
+export class ServiceEvidence {
+  @Prop({ required: true, type: String, enum: ServiceEvidenceType })
+  type: ServiceEvidenceType;
+
+  @Prop({ required: true })
+  url: string;
+
+  @Prop({ required: true, index: true })
+  uploadedBy: string;
+
+  @Prop({ required: true, default: Date.now })
+  uploadedAt: Date;
+
+  @Prop({ required: false, trim: true })
+  note?: string;
+}
+
+@Schema({ _id: false })
+export class ServiceAssignment {
+  @Prop({ default: 'BATCH_NEAREST' })
+  strategy: string;
+
+  @Prop({ default: 3 })
+  batchSize: number;
+
+  @Prop({ default: 15 })
+  batchTimeoutSeconds: number;
+
+  @Prop({ default: 90 })
+  maxSearchSeconds: number;
+
+  @Prop({ default: 0 })
+  currentBatch: number;
+
+  @Prop({ default: 0 })
+  currentRadiusMeters: number;
+
+  @Prop({ required: false })
+  activeOfferBatchId?: string;
+
+  @Prop({ type: [String], default: [] })
+  offeredDriverIds: string[];
+
+  @Prop({ type: [String], default: [] })
+  rejectedDriverIds: string[];
+
+  @Prop({ type: [String], default: [] })
+  expiredDriverIds: string[];
+
+  @Prop({ required: false })
+  startedAt?: Date;
+
+  @Prop({ required: false })
+  lastBatchAt?: Date;
+
+  @Prop({ required: false })
+  expiresAt?: Date;
+}
+
+@Schema({ timestamps: true })
+export class Service extends Document {
+  @Prop({ required: true, index: true })
+  userId: string;
+
+  @Prop({ required: false, index: true })
+  driverId?: string;
+
+  @Prop({ required: false })
+  acceptedAt?: Date;
+
+  @Prop({
+    type: {
+      type: String,
+      enum: ['Point'],
+      default: 'Point'
+    },
+    coordinates: {
+      type: [Number],
+      required: true
+    }
+  })
+  origin: {
+    type: string;
+    coordinates: [number, number];
+  };
+
+  @Prop({
+    type: {
+      type: String,
+      enum: ['Point'],
+      default: 'Point'
+    },
+    coordinates: {
+      type: [Number],
+      required: true
+    }
+  })
+  destination: {
+    type: string;
+    coordinates: [number, number];
+  };
+
+  @Prop({ required: true })
+  originAddress: string;
+
+  @Prop({ required: true })
+  destinationAddress: string;
+
+  @Prop({ required: true, type: String, enum: ServiceStatus, default: ServiceStatus.CREATED })
+  status: ServiceStatus;
+
+  @Prop({ required: true, type: String, enum: ServiceType })
+  vehicleType: ServiceType;
+
+  @Prop({ required: true })
+  totalPrice: number;
+
+  @Prop({ required: true, type: ServiceInventory })
+  inventory: ServiceInventory;
+
+  @Prop({ type: [ServiceEvidence], default: [] })
+  evidence: ServiceEvidence[];
+
+  @Prop({ type: Number, enum: [0, 1, 2], default: 0, required: true })
+  helpersCount: 0 | 1 | 2;
+
+  @Prop({ type: ServiceAssignment, default: () => ({}) })
+  assignment: ServiceAssignment;
+}
+
+export const ServiceSchema = SchemaFactory.createForClass(Service);
+
+// Registrar el índice espacial 2dsphere en el origen para búsquedas geoespaciales eficientes
+ServiceSchema.index({ origin: '2dsphere' });

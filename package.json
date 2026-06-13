@@ -1,0 +1,12 @@
+{
+  "name": "trasteos-monorepo",
+  "private": true,
+  "workspaces": [
+    "AppTsOs/apps/backend",
+    "AppTsOs/packages/shared"
+  ],
+  "scripts": {
+    "migrate:service-statuses": "npm --prefix AppTsOs/apps/backend run migrate:service-statuses"
+  },
+  "version": "1.0.0"
+}

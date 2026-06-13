@@ -1,0 +1,133 @@
+import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { AssignDriverDto } from './dto/assign-driver.dto';
+import { CreateServiceDto } from './dto/create-service.dto';
+import { DriverResponseDto } from './dto/driver-response.dto';
+import { QuoteServiceDto } from './dto/quote-service.dto';
+import { SearchDriversDto } from './dto/search-drivers.dto';
+import { UpdateDriverLocationDto } from './dto/update-driver-location.dto';
+import { ServicesService } from './services.service';
+import { UpdateServiceStatusDto } from './dto/update-service-status.dto';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { UserRole } from '@trasteos/shared';
+import { QuoteResponseDto, DriverSearchResultDto } from './dto/search-response.dto';
+
+@ApiTags('services')
+@ApiBearerAuth('access-token')
+@Controller('services')
+export class ServicesController {
+  constructor(private readonly servicesService: ServicesService) {}
+
+  @Post('search-drivers')
+  @ApiOperation({ summary: 'Buscar conductores cercanos para un servicio' })
+  @ApiResponse({ status: 201, description: 'Lista de conductores encontrada', type: [DriverSearchResultDto] })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.USER)
+  searchDrivers(@Body() searchDriversDto: SearchDriversDto) {
+    return this.servicesService.searchDrivers(searchDriversDto);
+  }
+
+  @Post(':id/assign-driver')
+  @ApiOperation({ summary: 'Asignar un conductor a un servicio' })
+  @ApiResponse({ status: 200, description: 'Conductor asignado correctamente' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  assignDriver(
+    @Param('id') id: string,
+    @Body() assignDriverDto: AssignDriverDto,
+  ) {
+    return this.servicesService.assignDriver(id, assignDriverDto.driverId);
+  }
+
+  @Post(':id/start-driver-search')
+  @ApiOperation({ summary: 'Iniciar búsqueda automática de conductor por lotes' })
+  @ApiResponse({ status: 200, description: 'Búsqueda automática iniciada' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.USER, UserRole.ADMIN)
+  startDriverSearch(@Param('id') id: string) {
+    return this.servicesService.startDriverSearch(id);
+  }
+
+  @Post('quote')
+  @ApiOperation({ summary: 'Cotizar un servicio según origen, destino y tipo de vehículo' })
+  @ApiResponse({ status: 201, description: 'Cotización calculada', type: QuoteResponseDto })
+  quote(@Body() quoteServiceDto: QuoteServiceDto) {
+    return this.servicesService.quote(quoteServiceDto);
+  }
+
+  @Post('driver/location')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.DRIVER)
+  updateDriverLocation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() updateDriverLocationDto: UpdateDriverLocationDto,
+  ) {
+    const coords = updateDriverLocationDto.origin.coordinates as [number, number];
+    return this.servicesService.updateDriverLocation(
+      user.userId,
+      coords,
+      updateDriverLocationDto.serviceId,
+      {
+        heading: updateDriverLocationDto.heading,
+        speed: updateDriverLocationDto.speed,
+        isActive: updateDriverLocationDto.isActive,
+      },
+    );
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Crear un nuevo servicio' })
+  @ApiResponse({ status: 201, description: 'Servicio creado correctamente' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.USER)
+  create(@CurrentUser() user: AuthenticatedUser, @Body() createServiceDto: CreateServiceDto) {
+    return this.servicesService.create(user.userId, createServiceDto);
+  }
+
+  @Get()
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'Listar todos los servicios' })
+  @ApiResponse({ status: 200, description: 'Servicios listados correctamente' })
+  @UseGuards(JwtAuthGuard)
+  findAll() {
+    return this.servicesService.findAll();
+  }
+
+  @Get(':id')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'Obtener un servicio por ID' })
+  @ApiResponse({ status: 200, description: 'Servicio encontrado' })
+  @UseGuards(JwtAuthGuard)
+  findOne(@Param('id') id: string) {
+    return this.servicesService.findOne(id);
+  }
+
+  @Patch(':id/status')
+  @ApiOperation({ summary: 'Actualizar el estado de un servicio' })
+  @ApiResponse({ status: 200, description: 'Estado de servicio actualizado' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.DRIVER, UserRole.ADMIN)
+  updateStatus(
+    @Param('id') id: string,
+    @Body() updateServiceStatusDto: UpdateServiceStatusDto,
+  ) {
+    return this.servicesService.updateStatus(id, updateServiceStatusDto);
+  }
+
+  @Post(':id/driver-response')
+  @ApiOperation({ summary: 'Responder una oferta como conductor (aceptar o rechazar)' })
+  @ApiResponse({ status: 200, description: 'Respuesta del conductor procesada' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.DRIVER)
+  driverResponse(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() driverResponseDto: DriverResponseDto,
+  ) {
+    return this.servicesService.driverResponse(id, user.userId, driverResponseDto.accept);
+  }
+}
