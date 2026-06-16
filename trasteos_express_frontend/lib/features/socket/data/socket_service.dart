@@ -46,6 +46,11 @@ class SocketService {
           .disableAutoConnect()
           .setAuth({'token': token}) // Mandar JWT en handshake
           .setExtraHeaders({'Authorization': 'Bearer $token'})
+          // ponytail: reconexión explícita ante cold starts de Render free tier.
+          // ceiling: intentos infinitos; limitar con .setReconnectionAttempts(N) si se prefiere.
+          .enableReconnection()
+          .setReconnectionDelay(2000)
+          .setReconnectionDelayMax(10000)
           .build(),
     );
 

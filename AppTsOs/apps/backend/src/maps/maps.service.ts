@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 interface RouteMetrics {
@@ -9,10 +9,14 @@ interface RouteMetrics {
 
 @Injectable()
 export class MapsService {
+  private readonly logger = new Logger(MapsService.name);
+
   constructor(private readonly configService: ConfigService) {}
 
   async autocomplete(input: string): Promise<Array<{ placeId: string; description: string; mainText: string }>> {
     const apiKey = this.configService.get<string>('GOOGLE_MAPS_API_KEY');
+    // ponytail: sin API key retorna vacío — el frontend maneja gracefully.
+    // upgrade: cuando GOOGLE_MAPS_API_KEY esté activa en .env, esto funciona sin cambios.
     if (!apiKey || input.trim().length < 3) {
       return [];
     }
@@ -26,7 +30,15 @@ export class MapsService {
     url.searchParams.set('radius', '50000');
 
     const response = await fetch(url.toString());
+    if (!response.ok) {
+      this.logger.warn(`[autocomplete] HTTP ${response.status}`);
+      return [];
+    }
     const data = await response.json();
+    if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') {
+      this.logger.warn(`[autocomplete] API status: ${data.status}`);
+      return [];
+    }
 
     return (data.predictions ?? []).map((item: Record<string, unknown>) => ({
       placeId: String(item.place_id ?? ''),
@@ -48,6 +60,10 @@ export class MapsService {
     url.searchParams.set('language', 'es');
 
     const response = await fetch(url.toString());
+    if (!response.ok) {
+      this.logger.warn(`[placeDetails] HTTP ${response.status}`);
+      return null;
+    }
     const data = await response.json();
     const result = data.result;
     if (!result?.geometry?.location) {
@@ -70,6 +86,8 @@ export class MapsService {
     destLng: number,
   ): Promise<RouteMetrics | null> {
     const apiKey = this.configService.get<string>('GOOGLE_MAPS_API_KEY');
+    // ponytail: sin key retorna null — el frontend omite la polilínea y sigue funcionando.
+    // upgrade: cuando GOOGLE_MAPS_API_KEY esté activa, la polilínea se dibuja automáticamente.
     if (!apiKey) {
       return null;
     }
@@ -82,12 +100,18 @@ export class MapsService {
     url.searchParams.set('language', 'es');
 
     const response = await fetch(url.toString());
-    const data = await response.json();
-    const route = data.routes?.[0];
-    const leg = route?.legs?.[0];
-    if (!leg) {
+    if (!response.ok) {
+      this.logger.warn(`[directions] HTTP ${response.status}`);
       return null;
     }
+    const data = await response.json();
+    if (data.status !== 'OK') {
+      this.logger.warn(`[directions] API status: ${data.status}`);
+      return null;
+    }
+    const route = data.routes?.[0];
+    const leg = route?.legs?.[0];
+    if (!leg) return null;
 
     return {
       distanceInKm: Number((leg.distance.value / 1000).toFixed(2)),

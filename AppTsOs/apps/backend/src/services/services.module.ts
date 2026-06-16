@@ -1,5 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ScheduleModule } from '@nestjs/schedule';
 import { UsersModule } from '../users/users.module';
 import { DriverLocation, DriverLocationSchema } from './schemas/driver-location.schema';
 import { Service, ServiceSchema } from './schemas/service.schema';
@@ -9,6 +10,7 @@ import { ServicesController } from './services.controller';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     MongooseModule.forFeature([
       { name: Service.name, schema: ServiceSchema },
       { name: DriverLocation.name, schema: DriverLocationSchema },

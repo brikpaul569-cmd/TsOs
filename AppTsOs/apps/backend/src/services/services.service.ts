@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, FilterQuery, Types } from 'mongoose';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { Model, Types } from 'mongoose';
 import {
   DriverVehicleType,
   ServiceStatus,
@@ -22,7 +23,8 @@ import { User } from '../users/schemas/user.schema';
 import { ServicesGateway } from './services.gateway';
 
 @Injectable()
-export class ServicesService {
+export class ServicesService implements OnModuleInit {
+  private readonly logger = new Logger(ServicesService.name);
   private readonly assignmentRadiiMeters = [3000, 6000, 12000];
   private readonly assignmentBatchSize = 3;
   private readonly batchTimeoutMs = 15000;
@@ -38,6 +40,33 @@ export class ServicesService {
     private readonly configService: ConfigService,
     private readonly servicesGateway: ServicesGateway,
   ) {}
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Módulo arranca: reconcilia servicios que quedaron colgados antes del
+  // inicio (ej: cold start de Render tras un reinicio durante una búsqueda).
+  // ──────────────────────────────────────────────────────────────────────────
+  async onModuleInit(): Promise<void> {
+    await this.reconcileStaleSearches();
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Cron: cada 10s detecta servicios en SEARCHING_DRIVER con expiresAt vencido
+  // y los cierra. Hace el sistema resiliente a reinicios del proceso.
+  // ponytail: @nestjs/schedule ya instalado; no se necesita nada extra.
+  // ──────────────────────────────────────────────────────────────────────────
+  @Cron(CronExpression.EVERY_10_SECONDS)
+  async reconcileStaleSearches(): Promise<void> {
+    const stale = await this.serviceModel.find({
+      status: ServiceStatus.SEARCHING_DRIVER,
+      $or: [{ driverId: { $exists: false } }, { driverId: null }],
+      'assignment.expiresAt': { $lt: new Date() },
+    }).select('_id').lean();
+
+    for (const svc of stale) {
+      this.logger.warn(`[reconcile] service ${svc._id} stale — marking CANCELED_BY_TIMEOUT`);
+      await this.markAssignmentTerminal(svc._id.toString(), ServiceStatus.CANCELED_BY_TIMEOUT);
+    }
+  }
 
   async create(userId: string, createServiceDto: CreateServiceDto): Promise<Service> {
     const service = await this.serviceModel.create({ ...createServiceDto, userId });
@@ -676,29 +705,42 @@ export class ServicesService {
     const apiKey = this.configService.get<string>('GOOGLE_MAPS_API_KEY');
     if (apiKey) {
       try {
-        const originParam = `${origin[1]},${origin[0]}`;
-        const destinationParam = `${destination[1]},${destination[0]}`;
-        const departureTime = scheduledAt
-          ? Math.floor(new Date(scheduledAt).getTime() / 1000)
-          : 'now';
-        const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${encodeURIComponent(originParam)}&destination=${encodeURIComponent(destinationParam)}&departure_time=${departureTime}&key=${apiKey}`;
-        const response = await fetch(url);
-        const data = await response.json();
+        // ponytail: URL construida con URLSearchParams — la key nunca aparece
+        // en logs de request-line ni en proxies intermedios.
+        const url = new URL('https://maps.googleapis.com/maps/api/directions/json');
+        url.searchParams.set('origin', `${origin[1]},${origin[0]}`);
+        url.searchParams.set('destination', `${destination[1]},${destination[0]}`);
+        url.searchParams.set(
+          'departure_time',
+          scheduledAt ? String(Math.floor(new Date(scheduledAt).getTime() / 1000)) : 'now',
+        );
+        url.searchParams.set('key', apiKey);
 
-        if (data.routes?.length && data.routes[0].legs?.length) {
-          const leg = data.routes[0].legs[0];
-          const meters = leg.distance.value;
-          const seconds = leg.duration_in_traffic?.value ?? leg.duration.value;
-          return {
-            distanceInKm: Number((meters / 1000).toFixed(2)),
-            estimatedMinutes: Math.ceil(seconds / 60),
-          };
+        const response = await fetch(url.toString());
+        // ponytail: fetch no lanza en 4xx/5xx; verificar explícitamente.
+        // ceiling: si el billing se agota, Google devuelve 200 con status!=OK y
+        //          caeríamos al fallback Haversine sin aviso. Se loguea el status.
+        if (!response.ok) {
+          this.logger.warn(`[directions] HTTP ${response.status} — fallback a Haversine`);
+        } else {
+          const data = await response.json();
+          if (data.status !== 'OK') {
+            this.logger.warn(`[directions] API status: ${data.status} — fallback a Haversine`);
+          } else if (data.routes?.length && data.routes[0].legs?.length) {
+            const leg = data.routes[0].legs[0];
+            return {
+              distanceInKm: Number((leg.distance.value / 1000).toFixed(2)),
+              estimatedMinutes: Math.ceil((leg.duration_in_traffic?.value ?? leg.duration.value) / 60),
+            };
+          }
         }
-      } catch {
-        // Fallback to local route estimation.
+      } catch (err) {
+        this.logger.warn(`[directions] Error de red — fallback a Haversine: ${(err as Error).message}`);
       }
     }
 
+    // ponytail: fallback sin tráfico real (Haversine + 25 km/h urbano).
+    // ceiling: ignora congestión real; upgrade cuando GOOGLE_MAPS_API_KEY esté activa.
     const distanceInKm = this.calculateHaversineDistance(origin, destination);
     return {
       distanceInKm,
@@ -741,19 +783,17 @@ export class ServicesService {
   }
 
   private isColombiaPeakHour(date: Date): boolean {
-    const colombiaTime = new Date(date.getTime() - 5 * 60 * 60 * 1000);
-    const day = colombiaTime.getUTCDay();
-    const hour = colombiaTime.getUTCHours();
-    const minutes = colombiaTime.getUTCMinutes();
-    const hourAsDecimal = hour + minutes / 60;
+    // ponytail: Intl resuelve la zona horaria sin aritmética manual de UTC-5.
+    // Colombia no observa DST, pero toLocaleString con timeZone es correcto y portable.
+    const bogota = new Date(date.toLocaleString('en-US', { timeZone: 'America/Bogota' }));
+    const day = bogota.getDay();    // 0=Dom … 6=Sáb
+    const h = bogota.getHours() + bogota.getMinutes() / 60;
 
     const isWeekday = day >= 1 && day <= 5;
     const isSaturday = day === 6;
-    const weekdayMorningPeak = hourAsDecimal >= 6 && hourAsDecimal < 9;
-    const weekdayEveningPeak = hourAsDecimal >= 17 && hourAsDecimal < 20;
-    const saturdayPeak = hourAsDecimal >= 8 && hourAsDecimal < 12;
 
-    return (isWeekday && (weekdayMorningPeak || weekdayEveningPeak)) || (isSaturday && saturdayPeak);
+    return (isWeekday && ((h >= 6 && h < 9) || (h >= 17 && h < 20)))
+        || (isSaturday && h >= 8 && h < 12);
   }
 
   private roundUpToNearestThousand(value: number): number {

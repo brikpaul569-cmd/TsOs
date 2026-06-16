@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:ui';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/config/app_theme.dart';
+import '../../../../core/di/injection_container.dart';
+import '../../../../core/network/api_client.dart';
 
 class DriverOfferScreen extends StatefulWidget {
   final Map<String, dynamic> offerData;
@@ -16,10 +19,13 @@ class DriverOfferScreen extends StatefulWidget {
 class _DriverOfferScreenState extends State<DriverOfferScreen> {
   int _secondsLeft = 15;
   Timer? _timer;
+  bool _responding = false;
+  late final ApiClient _apiClient;
 
   @override
   void initState() {
     super.initState();
+    _apiClient = sl<ApiClient>();
     _startTimer();
   }
 
@@ -40,23 +46,53 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
     super.dispose();
   }
 
-  void _acceptOffer() {
+  Future<void> _acceptOffer() async {
     _timer?.cancel();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('¡Oferta aceptada!')),
-    );
-    final serviceId = widget.offerData['serviceId'] ?? 'dummy-service-123';
-    context.pushReplacement('/tracking/$serviceId');
+    final serviceId = widget.offerData['serviceId'] as String?;
+    if (serviceId == null) {
+      _showError('No se pudo identificar el servicio.');
+      return;
+    }
+
+    setState(() => _responding = true);
+    try {
+      // Llama al endpoint atómico de aceptación — solo el primero en llegar gana.
+      await _apiClient.dio.post('/services/$serviceId/driver-response', data: {'accept': true});
+      if (mounted) {
+        context.pushReplacement('/tracking/$serviceId');
+      }
+    } on DioException catch (e) {
+      // 400 = oferta ya tomada por otro conductor
+      final msg = e.response?.data?['message']?.toString() ?? 'Oferta no disponible';
+      _showError(msg);
+      if (mounted) context.pop();
+    } finally {
+      if (mounted) setState(() => _responding = false);
+    }
   }
 
-  void _rejectOffer({bool expired = false}) {
+  Future<void> _rejectOffer({bool expired = false}) async {
     _timer?.cancel();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(expired ? 'Oferta expirada' : 'Oferta rechazada')),
-    );
+    final serviceId = widget.offerData['serviceId'] as String?;
+    if (serviceId != null && !expired) {
+      // Fire-and-forget: informar al backend del rechazo; si falla, el batch timeout lo maneja.
+      _apiClient.dio
+          .post('/services/$serviceId/driver-response', data: {'accept': false})
+          .ignore();
+    }
     if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(expired ? 'Oferta expirada' : 'Oferta rechazada')),
+      );
       context.pop();
     }
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: AppColors.error),
+    );
   }
 
   @override
@@ -203,7 +239,7 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
                     children: [
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: () => _rejectOffer(),
+                          onPressed: _responding ? null : () => _rejectOffer(),
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 20),
                             side: const BorderSide(color: AppColors.error, width: 2),
@@ -215,7 +251,7 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
                       const SizedBox(width: AppSpacing.md),
                       Expanded(
                         child: ElevatedButton(
-                          onPressed: _acceptOffer,
+                          onPressed: _responding ? null : _acceptOffer,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.success,
                             padding: const EdgeInsets.symmetric(vertical: 20),
@@ -223,7 +259,13 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
                             shadowColor: AppColors.success.withOpacity(0.5),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                           ),
-                          child: const Text('ACEPTAR', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                          child: _responding
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                                )
+                              : const Text('ACEPTAR', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 1)),
                         ),
                       ),
                     ],

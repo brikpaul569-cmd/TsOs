@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:dio/dio.dart';
 
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
@@ -188,22 +189,14 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     }
   }
 
-  /// Extrae un mensaje legible de cualquier excepción Dio o genérica.
+  /// Extrae un mensaje legible de DioException o cualquier otra excepción.
+  // ponytail: shrink — DioException ya tiene .response?.data tipado.
   String _extractErrorMessage(dynamic e) {
-    if (e is Exception) {
-      try {
-        // ignore: avoid_dynamic_calls
-        final dioErr = (e as dynamic);
-        if (dioErr.response != null && dioErr.response.data != null) {
-          final data = dioErr.response.data;
-          if (data is Map && data.containsKey('message')) {
-            final msg = data['message'];
-            return msg is List ? msg.join(', ') : msg.toString();
-          }
-        }
-      } catch (_) {}
+    if (e is DioException) {
+      final msg = e.response?.data?['message'];
+      return msg is List ? msg.join(', ') : msg?.toString() ?? e.message ?? '$e';
     }
-    return e.toString();
+    return '$e';
   }
 
   // ══════════════════════════════════════════════════════════════
