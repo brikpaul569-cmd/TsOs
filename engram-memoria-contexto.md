@@ -1,4 +1,4 @@
-# Memoria Engram — Proyecto Trasteos Express (TsOs)
+# Memoria Engram — IntegracionAppTsOs (Trasteos Express)
 
 > **Tipo de Archivo:** Memoria de Contexto (Engram)  
 > **Propósito:** Mantener el estado global del proyecto, arquitectura y próximos pasos para la IA o desarrolladores que retomen el trabajo en el futuro.  
@@ -7,7 +7,7 @@
 ---
 
 ## 1. Contexto Global del Proyecto
-
+**Nombre del Proyecto:** IntegracionAppTsOs
 **Trasteos Express (TsOs)** es una plataforma de mudanzas bajo demanda (tipo Uber/DiDi) en Colombia. Permite conectar clientes con conductores para realizar trasteos, calculando el precio de forma dinámica e integrando seguimiento en tiempo real.
 
 ### Stack Tecnológico:
@@ -26,6 +26,9 @@
 * **Flujo WebSocket:** Salas activas, reconexión automática en Flutter, emisión de eventos por lote (radios de 3/6/12 km).
 * **Frontend (Flutter):** Arquitectura sólida (Cubit + DI). `HomeScreen`, `TrackingMapScreen`, y `DriverOfferScreen` conectadas parcialmente.
 * **Gestión de Errores & Resiliencia:** Cron de reconciliación cada 10s en el backend para servicios colgados. Manejo tipado de `DioException` en Flutter.
+
+### Resumen para Sincronización Global (mem_save)
+> **Observación:** Proyecto 'IntegracionAppTsOs' inicializado. El desarrollo ha completado exitosamente el Sprint 9 (Ponytail Hardening), estableciendo un motor de cotización robusto (COP), autenticación por roles y un motor de asignación por lotes vía WebSockets. La arquitectura Clean Architecture (Flutter) y Modular Monolith (NestJS) está sincronizada mediante un paquete compartido de TypeScript. El bloqueo principal es la activación de Billing en GCP para la visualización interactiva de Google Maps.
 
 ### Bloqueos Actuales
 * **Google Maps API:** Configurada en código (Backend y Flutter) pero requiere **activar facturación (Billing) en GCP** para que el mapa deje de mostrarse en gris (Background plano) y funcionen las llamadas sin error.
