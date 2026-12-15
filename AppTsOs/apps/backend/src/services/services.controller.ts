@@ -48,8 +48,8 @@ export class ServicesController {
   @ApiResponse({ status: 200, description: 'Búsqueda automática iniciada' })
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.USER, UserRole.ADMIN)
-  startDriverSearch(@Param('id') id: string) {
-    return this.servicesService.startDriverSearch(id);
+  startDriverSearch(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.servicesService.startDriverSearch(id, user);
   }
 
   @Post('quote')
@@ -90,20 +90,21 @@ export class ServicesController {
 
   @Get()
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Listar todos los servicios' })
+  @ApiOperation({ summary: 'Listar los servicios visibles para el usuario (propios, asignados o todos si es admin)' })
   @ApiResponse({ status: 200, description: 'Servicios listados correctamente' })
   @UseGuards(JwtAuthGuard)
-  findAll() {
-    return this.servicesService.findAll();
+  findAll(@CurrentUser() user: AuthenticatedUser) {
+    return this.servicesService.findAll(user);
   }
 
   @Get(':id')
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Obtener un servicio por ID' })
+  @ApiOperation({ summary: 'Obtener un servicio por ID (dueño, conductor asignado o admin)' })
   @ApiResponse({ status: 200, description: 'Servicio encontrado' })
+  @ApiResponse({ status: 403, description: 'Sin acceso a este servicio' })
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id') id: string) {
-    return this.servicesService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.servicesService.findOneForUser(id, user);
   }
 
   @Patch(':id/status')
@@ -114,8 +115,9 @@ export class ServicesController {
   updateStatus(
     @Param('id') id: string,
     @Body() updateServiceStatusDto: UpdateServiceStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.servicesService.updateStatus(id, updateServiceStatusDto);
+    return this.servicesService.updateStatus(id, updateServiceStatusDto, user);
   }
 
   @Post(':id/driver-response')

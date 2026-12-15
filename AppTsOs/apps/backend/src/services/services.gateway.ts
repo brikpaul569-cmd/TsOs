@@ -1,6 +1,18 @@
 import { Logger } from '@nestjs/common';
-import { SubscribeMessage, WebSocketGateway, WebSocketServer, OnGatewayConnection, MessageBody, ConnectedSocket } from '@nestjs/websockets';
+import { JwtService } from '@nestjs/jwt';
+import { InjectModel } from '@nestjs/mongoose';
+import {
+  SubscribeMessage,
+  WebSocketGateway,
+  WebSocketServer,
+  OnGatewayConnection,
+  OnGatewayInit,
+  MessageBody,
+  ConnectedSocket,
+} from '@nestjs/websockets';
+import { Model, Types } from 'mongoose';
 import { Server, Socket } from 'socket.io';
+import { UserRole } from '@trasteos/shared';
 import type {
   SocketClientToServerEvents,
   SocketServerToClientEvents,
@@ -11,32 +23,112 @@ import type {
   AssignmentBatchPayload,
   DriverAvailabilityPayload,
 } from '@trasteos/shared';
+import { Service } from './schemas/service.schema';
+import { canViewService } from './service-access';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+
+type AppSocket = Socket<SocketClientToServerEvents, SocketServerToClientEvents>;
+
+/** Acknowledgement returned to the client for join requests. */
+export interface JoinAck {
+  ok: boolean;
+  error?: string;
+}
+
+const FORBIDDEN: JoinAck = { ok: false, error: 'Forbidden' };
 
 @WebSocketGateway({
   cors: {
     origin: '*',
   },
 })
-export class ServicesGateway implements OnGatewayConnection {
+export class ServicesGateway implements OnGatewayInit, OnGatewayConnection {
   @WebSocketServer()
   server: Server<SocketClientToServerEvents, SocketServerToClientEvents>;
 
   private readonly logger = new Logger(ServicesGateway.name);
 
-  handleConnection(client: Socket<SocketClientToServerEvents, SocketServerToClientEvents>) {
-    this.logger.log(`Client connected: ${client.id}`);
+  constructor(
+    private readonly jwtService: JwtService,
+    @InjectModel(Service.name)
+    private readonly serviceModel: Model<Service>,
+  ) {}
+
+  /** Rejects any handshake that does not carry a valid JWT (auth.token or Authorization header). */
+  afterInit(server: Server) {
+    server.use((socket, next) => {
+      const user = this.authenticate(socket);
+      if (!user) {
+        next(new Error('Unauthorized'));
+        return;
+      }
+      socket.data.user = user;
+      next();
+    });
+  }
+
+  handleConnection(client: AppSocket) {
+    this.logger.log(`Client connected: ${client.id} (user ${client.data?.user?.userId})`);
   }
 
   @SubscribeMessage('joinService')
-  handleJoinService(@MessageBody() serviceId: string, @ConnectedSocket() client: Socket<SocketClientToServerEvents, SocketServerToClientEvents>) {
+  async handleJoinService(@MessageBody() serviceId: string, @ConnectedSocket() client: AppSocket): Promise<JoinAck> {
+    const user = client.data?.user as AuthenticatedUser | undefined;
+    if (!user || typeof serviceId !== 'string' || !Types.ObjectId.isValid(serviceId)) {
+      return FORBIDDEN;
+    }
+
+    const service = await this.serviceModel.findById(serviceId).select('userId driverId').lean().exec();
+    if (!service || !canViewService(user, service)) {
+      this.logger.warn(`Client ${client.id} denied service room ${serviceId}`);
+      return FORBIDDEN;
+    }
+
     client.join(serviceId);
     this.logger.log(`Client ${client.id} joined service room ${serviceId}`);
+    return { ok: true };
   }
 
   @SubscribeMessage('joinDriver')
-  handleJoinDriver(@MessageBody() driverId: string, @ConnectedSocket() client: Socket<SocketClientToServerEvents, SocketServerToClientEvents>) {
+  handleJoinDriver(@MessageBody() driverId: string, @ConnectedSocket() client: AppSocket): JoinAck {
+    const user = client.data?.user as AuthenticatedUser | undefined;
+    if (!user || user.role !== UserRole.DRIVER || driverId !== user.userId) {
+      this.logger.warn(`Client ${client.id} denied driver room ${driverId}`);
+      return FORBIDDEN;
+    }
+
     client.join(this.getDriverRoom(driverId));
     this.logger.log(`Client ${client.id} joined driver room ${driverId}`);
+    return { ok: true };
+  }
+
+  private authenticate(socket: Socket): AuthenticatedUser | null {
+    const token = this.extractToken(socket);
+    if (!token) {
+      return null;
+    }
+    try {
+      const payload = this.jwtService.verify<JwtPayload>(token);
+      if (!payload?.sub || !payload.email || !payload.role) {
+        return null;
+      }
+      return { userId: payload.sub, email: payload.email, role: payload.role };
+    } catch {
+      return null;
+    }
+  }
+
+  private extractToken(socket: Socket): string | null {
+    const authToken = socket.handshake?.auth?.token;
+    if (typeof authToken === 'string' && authToken.length > 0) {
+      return authToken;
+    }
+    const header = socket.handshake?.headers?.authorization;
+    if (typeof header === 'string' && header.startsWith('Bearer ')) {
+      return header.slice('Bearer '.length);
+    }
+    return null;
   }
 
   broadcastServiceUpdate(serviceId: string, payload: ServiceStatusPayload) {

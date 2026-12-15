@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -21,6 +28,18 @@ import { UpdateServiceStatusDto } from './dto/update-service-status.dto';
 import { AssignDriverDto } from './dto/assign-driver.dto';
 import { User } from '../users/schemas/user.schema';
 import { ServicesGateway } from './services.gateway';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import { canViewService, isAdmin, isAssignedDriver, isServiceOwner } from './service-access';
+
+/** Statuses a driver may set on a trip they are assigned to. */
+const DRIVER_SETTABLE_STATUSES: ServiceStatus[] = [
+  ServiceStatus.DRIVER_ARRIVED,
+  ServiceStatus.LOADING,
+  ServiceStatus.IN_TRANSIT,
+  ServiceStatus.UNLOADING,
+  ServiceStatus.COMPLETED,
+  ServiceStatus.CANCELLED,
+];
 
 @Injectable()
 export class ServicesService implements OnModuleInit {
@@ -106,11 +125,21 @@ export class ServicesService implements OnModuleInit {
     };
   }
 
-  async findAll(): Promise<Service[]> {
-    return this.serviceModel.find().exec();
+  /** Clients see their own services, drivers the ones assigned to them, admins everything. */
+  async findAll(actor: AuthenticatedUser): Promise<Service[]> {
+    let filter: Record<string, string> = {};
+    if (actor.role === UserRole.USER) {
+      filter = { userId: actor.userId };
+    } else if (actor.role === UserRole.DRIVER) {
+      filter = { driverId: actor.userId };
+    }
+    return this.serviceModel.find(filter).sort({ createdAt: -1 }).exec();
   }
 
   async findOne(id: string): Promise<Service> {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException(`Service with id ${id} not found`);
+    }
     const service = await this.serviceModel.findById(id).exec();
     if (!service) {
       throw new NotFoundException(`Service with id ${id} not found`);
@@ -118,10 +147,34 @@ export class ServicesService implements OnModuleInit {
     return service;
   }
 
-  async updateStatus(id: string, updateServiceStatusDto: UpdateServiceStatusDto): Promise<Service> {
+  async findOneForUser(id: string, actor: AuthenticatedUser): Promise<Service> {
+    const service = await this.findOne(id);
+    if (!canViewService(actor, service)) {
+      throw new ForbiddenException('You do not have access to this service');
+    }
+    return service;
+  }
+
+  async updateStatus(
+    id: string,
+    updateServiceStatusDto: UpdateServiceStatusDto,
+    actor: AuthenticatedUser,
+  ): Promise<Service> {
     const service = await this.findOne(id);
     const nextStatus = normalizeServiceStatus(updateServiceStatusDto.status);
     const currentStatus = normalizeServiceStatus(service.status as ServiceStatus);
+
+    if (!isAdmin(actor)) {
+      if (!isAssignedDriver(actor, service)) {
+        throw new ForbiddenException('Only the assigned driver can update this service');
+      }
+      if (updateServiceStatusDto.driverId) {
+        throw new ForbiddenException('Drivers cannot change the assigned driver');
+      }
+      if (!DRIVER_SETTABLE_STATUSES.includes(nextStatus)) {
+        throw new ForbiddenException(`Drivers cannot set status ${nextStatus}`);
+      }
+    }
 
     this.validateStatusTransition(currentStatus, nextStatus);
 
@@ -251,8 +304,11 @@ export class ServicesService implements OnModuleInit {
     return updatedService;
   }
 
-  async startDriverSearch(serviceId: string): Promise<Service> {
+  async startDriverSearch(serviceId: string, actor: AuthenticatedUser): Promise<Service> {
     const service = await this.findOne(serviceId);
+    if (!isAdmin(actor) && !isServiceOwner(actor, service)) {
+      throw new ForbiddenException('Only the service owner can start the driver search');
+    }
     const currentStatus = normalizeServiceStatus(service.status as ServiceStatus);
     if (![ServiceStatus.CREATED, ServiceStatus.SEARCHING_DRIVER].includes(currentStatus)) {
       throw new BadRequestException('Service must be in CREATED or SEARCHING_DRIVER status to start driver search');
@@ -400,9 +456,14 @@ export class ServicesService implements OnModuleInit {
       { new: true, upsert: true, setDefaultsOnInsert: true },
     ).lean();
 
-    // Si se especifica serviceId, emitir directamente allí; si no, buscar servicio activo asignado a este driver
-    let targetServiceId = serviceId;
-    if (!targetServiceId) {
+    // Si se especifica serviceId, emitir allí solo si este driver es el asignado;
+    // si no, buscar el servicio activo asignado a este driver.
+    let targetServiceId: string | null | undefined = null;
+    if (serviceId) {
+      const ownsService = Types.ObjectId.isValid(serviceId)
+        && await this.serviceModel.exists({ _id: serviceId, driverId: userId });
+      targetServiceId = ownsService ? serviceId : null;
+    } else {
       const activeService = await this.serviceModel.findOne({
         driverId: userId,
         status: { $in: [ServiceStatus.DRIVER_ASSIGNED, ServiceStatus.DRIVER_ACCEPTED, ServiceStatus.IN_TRANSIT] },
