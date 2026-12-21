@@ -20,7 +20,7 @@ abstract final class AppColors {
 
   // ── Meaning, also used as text ──
   static const Color success = Color(0xFF23773A);
-  static const Color warning = Color(0xFFA85800);
+  static const Color warning = Color(0xFF9C5100);
   static const Color error = Color(0xFFC92A2A);
   static const Color info = Color(0xFF1864AB);
 

@@ -23,6 +23,7 @@ Objective: a consistent, simple and accessible app UI, delivered in phases the u
 - L1 (2026-12-21): "Si que revise gentle y adicional quiero mejorar la ui frontend los hacemos por fasese que sugieres"
 - P1: colours and text sizes live in `core/config/app_theme.dart`; shared widgets in `core/widgets` (AppButton, AppCard, AppBadge, AppPill, RoutePoints). Screens no longer set their own font sizes.
 - P1 finding: the driver home nested two `Expanded` widgets, a layout error in debug builds. Fixed; the home test covers it.
-- P1 evidence: Flutter tests and analyzer pass. Rendered with Roboto and without the live map; not checked on a phone. Tracking was restyled but not captured.
+- P1 evidence: 39 Flutter tests pass and the analyzer is clean as of the contrast fix that follows a9d5e33 (that commit alone fails the contrast test). Rendered with Roboto and without the live map; not checked on a phone. Tracking was restyled but not captured.
 - Open: Inter is downloaded at runtime by google_fonts, so a first start without network shows the system font. Bundling it needs the font files.
 - Risk: none (presentation only; no request, state or contract changed).
+- Native assessment of P1: high (auth screens touched). Not started: it needs the user's consent and will run once the look is approved. The follow-up fixes 1664dfb..HEAD are also pending review.
