@@ -67,7 +67,7 @@ class TripCubit extends Cubit<TripState> {
     ]);
   }
 
-  Future<void> load({String? error}) async {
+  Future<void> load() async {
     final request = ++_loads;
     final events = _events;
     try {
@@ -76,17 +76,15 @@ class TripCubit extends Cubit<TripState> {
       // A newer load owns the result.
       if (isClosed || request != _loads) return;
       // An event arrived meanwhile and this snapshot may predate it.
-      if (events != _events) return load(error: error);
+      if (events != _events) return load();
       final userId = user.fold((_) => null, (u) => u.id);
       emit(state.copyWith(
         trip: trip,
         isDriver: userId != null && userId == trip.driverId,
-        isUpdating: false,
-        error: error,
       ));
     } catch (e) {
       if (isClosed || request != _loads) return;
-      emit(state.copyWith(isUpdating: false, error: error ?? apiErrorMessage(e)));
+      emit(state.copyWith(error: apiErrorMessage(e)));
     }
   }
 
@@ -102,7 +100,9 @@ class TripCubit extends Cubit<TripState> {
       emit(state.copyWith(trip: state.trip!.copyWith(status: next), isUpdating: false));
     } catch (e) {
       // The server may have applied it before the failure: show the real status.
-      if (!isClosed) await load(error: apiErrorMessage(e));
+      if (isClosed) return;
+      await load();
+      if (!isClosed) emit(state.copyWith(isUpdating: false, error: apiErrorMessage(e)));
     }
   }
 

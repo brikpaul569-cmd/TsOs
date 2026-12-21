@@ -373,6 +373,23 @@ describe('Trasteos API (e2e)', () => {
       await setStatus(id, admin, 'CANCELLED');
     });
 
+    it('keeps the driver on the trip when only the reply of the claim is lost', async () => {
+      const id = await offerTrip();
+      const services = app.get<Connection>(getConnectionToken()).models.Service;
+      const original = services.findOneAndUpdate.bind(services) as any;
+      const failure = jest.spyOn(services, 'findOneAndUpdate').mockImplementationOnce(((...args: any[]) => ({
+        exec: async () => {
+          await original(...args).exec();
+          throw new Error('connection lost');
+        },
+      })) as any);
+      expect((await respond(id, driverA)).status).toBe(500);
+      failure.mockRestore();
+      expect((await call('GET', '/drivers/me', driverA)).body.available).toBe(false);
+      await setStatus(id, admin, 'CANCELLED');
+      expect((await call('GET', '/drivers/me', driverA)).body.available).toBe(true);
+    });
+
     it('restarts a search that was left without a running process', async () => {
       const id = await offerTrip();
       const services = app.get<Connection>(getConnectionToken()).models.Service;

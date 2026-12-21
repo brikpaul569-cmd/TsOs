@@ -159,6 +159,18 @@ void main() {
     expect(cubit.state.error, isNotNull);
   });
 
+  test('a refresh does not release a step still being sent', () async {
+    final reply = Completer<void>();
+    when(() => datasource.updateStatus('s1', any())).thenAnswer((_) => reply.future);
+    await cubit.load();
+    final advancing = cubit.advance();
+    await cubit.load();
+    expect(cubit.state.isUpdating, isTrue);
+    reply.complete();
+    await advancing;
+    expect(cubit.state.isUpdating, isFalse);
+  });
+
   test('driver steps lead from assignment to completion', () {
     final path = <ServiceStatus>[];
     for (ServiceStatus? s = ServiceStatus.driverAssigned; s != null; s = s.nextForDriver) {

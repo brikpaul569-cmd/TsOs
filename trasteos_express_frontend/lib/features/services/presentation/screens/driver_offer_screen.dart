@@ -61,6 +61,7 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
   }
 
   Future<void> _acceptOffer() async {
+    if (_closed) return;
     _timer?.cancel();
     final serviceId = widget.offerData['serviceId'] as String?;
     if (serviceId == null) {

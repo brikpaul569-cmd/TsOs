@@ -24,7 +24,8 @@ class _MapSearchBarState extends State<MapSearchBar> {
   }
 
   Future<void> _select(Map<String, dynamic> item) async {
-    _controller.text = item['description']?.toString() ?? item['mainText']?.toString() ?? '';
+    final chosen = item['description']?.toString() ?? item['mainText']?.toString() ?? '';
+    _controller.text = chosen;
     FocusScope.of(context).unfocus();
     final cubit = context.read<MapCubit>();
     final found = await cubit.selectSuggestion(item, isOrigin: widget.isOrigin);
@@ -33,6 +34,8 @@ class _MapSearchBarState extends State<MapSearchBar> {
       widget.onSelected?.call(item);
       return;
     }
+    // The user has moved on to another address.
+    if (_controller.text != chosen) return;
     // Show what is really selected, never an address without coordinates.
     final state = cubit.state;
     _controller.text = (widget.isOrigin ? state.originAddress : state.destinationAddress) ?? '';

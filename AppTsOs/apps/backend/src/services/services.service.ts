@@ -521,7 +521,10 @@ export class ServicesService implements OnModuleInit {
       if (!claimed) await this.releaseDriver(driverId);
       return claimed;
     } catch (err) {
-      await this.releaseDriver(driverId);
+      // The write may have been applied and only its reply lost: then the driver does have the trip.
+      // If that cannot be checked either, the reservation simply lapses.
+      const unclaimed = await this.serviceModel.exists({ _id: serviceId, driverId }).then((s) => !s, () => false);
+      if (unclaimed) await this.releaseDriver(driverId);
       throw err;
     }
   }
