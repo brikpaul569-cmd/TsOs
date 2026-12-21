@@ -1,19 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/step_progress.dart';
+import '../../../../core/widgets/vehicle_option.dart';
 import '../cubit/auth_cubit.dart';
 
-// ─── Tipos de vehículo disponibles ───────────────────────────────────────────
-const _vehicleTypes = [
-  ('CAMIONETA', 'Camioneta', Icons.local_shipping_outlined),
-  ('FURGON', 'Furgón', Icons.airport_shuttle_outlined),
-  ('CAMION', 'Camión', Icons.fire_truck_outlined),
-];
+const _vehicleTypes = ['CAMIONETA', 'FURGON', 'CAMION'];
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -22,8 +18,7 @@ class RegisterScreen extends StatefulWidget {
   State<RegisterScreen> createState() => _RegisterScreenState();
 }
 
-class _RegisterScreenState extends State<RegisterScreen>
-    with TickerProviderStateMixin {
+class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
 
   // Controladores comunes
@@ -45,20 +40,11 @@ class _RegisterScreenState extends State<RegisterScreen>
   String _vehicleType = 'CAMIONETA';
   final String _vehicleColor = '#FFFFFF';
 
-  late final TabController _tabController;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this)
-      ..addListener(() {
-        setState(() => _isDriver = _tabController.index == 1);
-      });
-  }
+  /// Drivers fill in their vehicle on a second step.
+  bool _onVehicleStep = false;
 
   @override
   void dispose() {
-    _tabController.dispose();
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
@@ -73,6 +59,10 @@ class _RegisterScreenState extends State<RegisterScreen>
 
   void _submit(BuildContext context) {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_isDriver && !_onVehicleStep) {
+      setState(() => _onVehicleStep = true);
+      return;
+    }
     final cubit = context.read<AuthCubit>();
 
     if (_isDriver) {
@@ -118,138 +108,152 @@ class _RegisterScreenState extends State<RegisterScreen>
         builder: (context, state) {
           final isLoading = state is AuthLoading;
 
-          return Scaffold(
-            appBar: AppBar(title: const Text('Crear cuenta')),
-            body: CustomScrollView(
-              slivers: [
-                // ── Cuerpo ───────────────────────────────────────────────────
-                SliverToBoxAdapter(
-                  child: Form(
-                    key: _formKey,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.lg, vertical: AppSpacing.md),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // ── Selector de Rol ──────────────────────────────
-                          _RoleTab(controller: _tabController),
-                          const SizedBox(height: AppSpacing.lg),
-
-                          // ── Campos base ──────────────────────────────────
-                          const _SectionLabel(
-                            icon: Icons.person_outline,
-                            label: 'Información personal',
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-
-                          _Field(
-                            controller: _nameCtrl,
-                            hint: 'Nombre completo',
-                            icon: Icons.badge_outlined,
-                            validator: (v) =>
-                                (v?.trim().isEmpty ?? true) ? 'Ingresa tu nombre' : null,
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-
-                          _Field(
-                            controller: _emailCtrl,
-                            hint: 'Correo electrónico',
-                            icon: Icons.email_outlined,
-                            keyboardType: TextInputType.emailAddress,
-                            validator: (v) {
-                              if (v?.trim().isEmpty ?? true) return 'Ingresa tu correo';
-                              if (!RegExp(r'^[\w.-]+@[\w.-]+\.\w+$').hasMatch(v!.trim())) {
-                                return 'Correo no válido';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-
-                          _Field(
-                            controller: _phoneCtrl,
-                            hint: 'Teléfono (+573001234567)',
-                            icon: Icons.phone_outlined,
-                            keyboardType: TextInputType.phone,
-                            validator: (v) {
-                              if (v?.trim().isEmpty ?? true) return 'Ingresa tu teléfono';
-                              if (!RegExp(r'^\+\d{10,15}$').hasMatch(v!.trim())) {
-                                return 'Formato: +57XXXXXXXXXX';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-
-                          _PasswordField(
-                            controller: _passwordCtrl,
-                            hint: 'Contraseña',
-                            obscure: _obscurePassword,
-                            onToggle: () => setState(
-                                () => _obscurePassword = !_obscurePassword),
-                            validator: (v) {
-                              if (v == null || v.length < 8) {
-                                return 'Mínimo 8 caracteres';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-
-                          _PasswordField(
-                            controller: _confirmCtrl,
-                            hint: 'Confirmar contraseña',
-                            obscure: _obscureConfirm,
-                            onToggle: () => setState(
-                                () => _obscureConfirm = !_obscureConfirm),
-                            validator: (v) {
-                              if (v != _passwordCtrl.text) {
-                                return 'Las contraseñas no coinciden';
-                              }
-                              return null;
-                            },
-                          ),
-
-                          // ── Campos de conductor (animados) ───────────────
-                          AnimatedSize(
-                            duration: 350.ms,
-                            curve: Curves.easeInOutCubic,
-                            child: _isDriver
-                                ? _DriverFields(
-                                    plateCtrl: _plateCtrl,
-                                    brandCtrl: _brandCtrl,
-                                    modelCtrl: _modelCtrl,
-                                    capacityCtrl: _capacityCtrl,
-                                    vehicleType: _vehicleType,
-                                    onTypeChanged: (t) =>
-                                        setState(() => _vehicleType = t),
-                                  ).animate().fadeIn(duration: 300.ms)
-                                : const SizedBox.shrink(),
-                          ),
-
-                          const SizedBox(height: AppSpacing.lg),
-
-                          // ── Botón ──────────────────────────────────────
-                          AppButton(
-                            label: _isDriver ? 'Registrarme como conductor' : 'Crear cuenta',
-                            isLoading: isLoading,
-                            onPressed: () => _submit(context),
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-
-                          // ── Link a login ───────────────────────────────
-                          TextButton(
-                            onPressed: () => context.go('/login'),
-                            child: const Text('¿Ya tienes cuenta? Inicia sesión'),
-                          ),
-                          const SizedBox(height: AppSpacing.xxl),
-                        ],
+          return PopScope(
+            canPop: !_onVehicleStep,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && !isLoading) setState(() => _onVehicleStep = false);
+            },
+            child: Scaffold(
+              appBar: AppBar(
+                leading: _onVehicleStep
+                    ? IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        tooltip: 'Atrás',
+                        onPressed: isLoading ? null : () => setState(() => _onVehicleStep = false),
+                      )
+                    : null,
+                title: const Text('Crear cuenta'),
+              ),
+              body: Form(
+                key: _formKey,
+                child: SingleChildScrollView(
+                  key: ValueKey(_onVehicleStep),
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.xl),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_isDriver) ...[
+                        StepProgress(current: _onVehicleStep ? 1 : 0, total: 2),
+                        const SizedBox(height: AppSpacing.md),
+                      ],
+                      Text(
+                        _onVehicleStep ? 'Tu vehículo' : 'Tus datos',
+                        style: Theme.of(context).textTheme.headlineMedium,
                       ),
-                    ),
+                      const SizedBox(height: AppSpacing.md),
+                      if (_onVehicleStep)
+                        _DriverFields(
+                          plateCtrl: _plateCtrl,
+                          brandCtrl: _brandCtrl,
+                          modelCtrl: _modelCtrl,
+                          capacityCtrl: _capacityCtrl,
+                          vehicleType: _vehicleType,
+                          onTypeChanged: (t) => setState(() => _vehicleType = t),
+                        )
+                      else ...[
+                        SegmentedButton<bool>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(value: false, icon: Icon(Icons.person_outline), label: Text('Cliente')),
+                            ButtonSegment(
+                              value: true,
+                              icon: Icon(Icons.local_shipping_outlined),
+                              label: Text('Conductor'),
+                            ),
+                          ],
+                          selected: {_isDriver},
+                          onSelectionChanged: (value) => setState(() => _isDriver = value.first),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        _Field(
+                          controller: _nameCtrl,
+                          hint: 'Nombre completo',
+                          icon: Icons.badge_outlined,
+                          validator: (v) =>
+                              (v?.trim().isEmpty ?? true) ? 'Ingresa tu nombre' : null,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+
+                        _Field(
+                          controller: _emailCtrl,
+                          hint: 'Correo electrónico',
+                          icon: Icons.email_outlined,
+                          keyboardType: TextInputType.emailAddress,
+                          validator: (v) {
+                            if (v?.trim().isEmpty ?? true) return 'Ingresa tu correo';
+                            if (!RegExp(r'^[\w.-]+@[\w.-]+\.\w+$').hasMatch(v!.trim())) {
+                              return 'Correo no válido';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+
+                        _Field(
+                          controller: _phoneCtrl,
+                          hint: 'Teléfono (+573001234567)',
+                          icon: Icons.phone_outlined,
+                          keyboardType: TextInputType.phone,
+                          validator: (v) {
+                            if (v?.trim().isEmpty ?? true) return 'Ingresa tu teléfono';
+                            if (!RegExp(r'^\+\d{10,15}$').hasMatch(v!.trim())) {
+                              return 'Formato: +57XXXXXXXXXX';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+
+                        _PasswordField(
+                          controller: _passwordCtrl,
+                          hint: 'Contraseña',
+                          obscure: _obscurePassword,
+                          onToggle: () => setState(
+                              () => _obscurePassword = !_obscurePassword),
+                          validator: (v) {
+                            if (v == null || v.length < 8) {
+                              return 'Mínimo 8 caracteres';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+
+                        _PasswordField(
+                          controller: _confirmCtrl,
+                          hint: 'Confirmar contraseña',
+                          obscure: _obscureConfirm,
+                          onToggle: () => setState(
+                              () => _obscureConfirm = !_obscureConfirm),
+                          validator: (v) {
+                            if (v != _passwordCtrl.text) {
+                              return 'Las contraseñas no coinciden';
+                            }
+                            return null;
+                          },
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.lg),
+                      AppButton(
+                        label: !_isDriver
+                            ? 'Crear cuenta'
+                            : _onVehicleStep
+                                ? 'Registrarme como conductor'
+                                : 'Continuar',
+                        isLoading: isLoading,
+                        onPressed: () => _submit(context),
+                      ),
+                      if (!_onVehicleStep) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        TextButton(
+                          onPressed: () => context.go('/login'),
+                          child: const Text('¿Ya tienes cuenta? Inicia sesión'),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           );
         },
@@ -259,65 +263,6 @@ class _RegisterScreenState extends State<RegisterScreen>
 }
 
 // ─── Widgets internos ─────────────────────────────────────────────────────────
-
-class _RoleTab extends StatelessWidget {
-  final TabController controller;
-  const _RoleTab({required this.controller});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-      ),
-      padding: const EdgeInsets.all(4),
-      child: TabBar(
-        controller: controller,
-        indicator: BoxDecoration(
-          color: AppColors.primary,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-        ),
-        indicatorSize: TabBarIndicatorSize.tab,
-        dividerColor: Colors.transparent,
-        labelColor: Colors.white,
-        unselectedLabelColor: AppColors.textSecondary,
-        labelStyle: Theme.of(context).textTheme.titleSmall,
-        tabs: const [
-          Tab(
-            icon: Icon(Icons.person_outline, size: 20),
-            text: 'Cliente',
-            iconMargin: EdgeInsets.only(bottom: 2),
-            height: 52,
-          ),
-          Tab(
-            icon: Icon(Icons.local_shipping_outlined, size: 20),
-            text: 'Conductor',
-            iconMargin: EdgeInsets.only(bottom: 2),
-            height: 52,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  const _SectionLabel({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: AppColors.primary),
-        const SizedBox(width: AppSpacing.sm),
-        Text(label, style: Theme.of(context).textTheme.titleMedium),
-      ],
-    );
-  }
-}
 
 class _Field extends StatelessWidget {
   final TextEditingController controller;
@@ -407,55 +352,11 @@ class _DriverFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: AppSpacing.lg),
-        const _SectionLabel(
-          icon: Icons.local_shipping_outlined,
-          label: 'Información del vehículo',
-        ),
-        const SizedBox(height: AppSpacing.sm),
-
-        // Tipo de vehículo
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: _vehicleTypes.map((v) {
-            final selected = v.$1 == vehicleType;
-            return GestureDetector(
-              onTap: () => onTypeChanged(v.$1),
-              child: AnimatedContainer(
-                duration: 200.ms,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? AppColors.primarySoft
-                      : AppColors.surface,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                  border: Border.all(
-                    color: selected ? AppColors.primary : AppColors.border,
-                    width: selected ? 2 : 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      v.$3,
-                      size: 18,
-                      color: selected ? AppColors.primary : AppColors.textTertiary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      v.$2,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            color: selected ? AppColors.primary : AppColors.textSecondary,
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        ),
+        for (final type in _vehicleTypes)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: VehicleOption(type: type, selected: type == vehicleType, onTap: () => onTypeChanged(type)),
+          ),
         const SizedBox(height: AppSpacing.sm),
 
         _Field(

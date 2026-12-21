@@ -10,6 +10,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/step_progress.dart';
 import '../../../../core/utils/currency.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
+import '../../../services/data/trip.dart';
 import '../../../services/presentation/cubit/trip_cubit.dart';
 import '../widgets/tracking_map_widget.dart';
 
@@ -53,10 +54,12 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
             }
             return Stack(
               children: [
-                TrackingMapWidget(
-                  origin: trip.origin,
-                  destination: trip.destination,
-                  driverLocation: state.driverLocation,
+                Positioned.fill(
+                  child: TrackingMapWidget(
+                    origin: trip.origin,
+                    destination: trip.destination,
+                    driverLocation: state.driverLocation,
+                  ),
                 ),
                 const _BackButton(),
                 Positioned(
@@ -72,18 +75,27 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                   right: 0,
                   child: _StatusPanel(
                     currentStatus: trip.status,
+                    title: state.isDriver ? trip.status.driverLabel : trip.status.displayLabel,
+                    description: state.isDriver ? trip.status.driverDescription : trip.status.description,
                     price: trip.totalPrice,
                     // Drivers do not need their own contact card.
                     driverInfo: state.isDriver ? null : trip.driver,
+                    nextStop: state.isDriver && trip.status.isActive ? _NextStop(trip: trip) : null,
                     action: state.isDriver && trip.status.nextForDriver != null
-                        ? _DriverAction(
+                        ? _PanelAction(
                             label: trip.status.driverActionLabel!,
                             isLoading: state.isUpdating,
                             onPressed: context.read<TripCubit>().advance,
                           )
-                        : null,
+                        : trip.status.isTerminal
+                            ? _PanelAction(
+                                label: 'Volver al inicio',
+                                isLoading: false,
+                                onPressed: () => Navigator.of(context).pop(),
+                              )
+                            : null,
                     expanded: _panelExpanded,
-                    onToggle: () => setState(() => _panelExpanded = !_panelExpanded),
+                    onExpand: (expanded) => setState(() => _panelExpanded = expanded),
                   ),
                 ),
               ],
@@ -144,12 +156,12 @@ class _LoadingOrError extends StatelessWidget {
   }
 }
 
-class _DriverAction extends StatelessWidget {
+class _PanelAction extends StatelessWidget {
   final String label;
   final bool isLoading;
   final VoidCallback onPressed;
 
-  const _DriverAction({required this.label, required this.isLoading, required this.onPressed});
+  const _PanelAction({required this.label, required this.isLoading, required this.onPressed});
 
   @override
   Widget build(BuildContext context) {
@@ -240,27 +252,33 @@ class _PulsingDot extends StatelessWidget {
 
 class _StatusPanel extends StatelessWidget {
   final ServiceStatus currentStatus;
+  final String title;
+  final String description;
   final num price;
   final Map<String, dynamic>? driverInfo;
+  final Widget? nextStop;
   final Widget? action;
   final bool expanded;
-  final VoidCallback onToggle;
+  final ValueChanged<bool> onExpand;
 
   const _StatusPanel({
     required this.currentStatus,
+    required this.title,
+    required this.description,
     required this.price,
     required this.driverInfo,
+    this.nextStop,
     this.action,
     required this.expanded,
-    required this.onToggle,
+    required this.onExpand,
   });
 
   @override
   Widget build(BuildContext context) {
     final step = _ServiceStepper._steps.indexWhere((s) => s.$1 == currentStatus);
-    return AnimatedContainer(
-      duration: 350.ms,
-      curve: Curves.easeInOutCubic,
+    return Container(
+      // Leaves part of the map in sight; the content scrolls inside.
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppSpacing.radiusXl)),
@@ -273,7 +291,12 @@ class _StatusPanel extends StatelessWidget {
         children: [
           // Handle + header ────────────────────────────────────────────────
           GestureDetector(
-            onTap: onToggle,
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onExpand(!expanded),
+            onVerticalDragEnd: (drag) {
+              final speed = drag.primaryVelocity ?? 0;
+              if (speed != 0) onExpand(speed < 0);
+            },
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
@@ -297,11 +320,11 @@ class _StatusPanel extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              currentStatus.displayLabel,
+                              title,
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
                             Text(
-                              _statusDescription(currentStatus),
+                              description,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
@@ -312,6 +335,7 @@ class _StatusPanel extends StatelessWidget {
                             ? Icons.keyboard_arrow_down
                             : Icons.keyboard_arrow_up,
                         color: AppColors.textTertiary,
+                        semanticLabel: expanded ? 'Ocultar los pasos' : 'Ver los pasos',
                       ),
                     ],
                   ),
@@ -320,70 +344,58 @@ class _StatusPanel extends StatelessWidget {
             ),
           ),
 
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (step >= 0) ...[
-                  StepProgress(current: step, total: _ServiceStepper._steps.length),
-                  const SizedBox(height: 12),
-                ],
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    AppPill(icon: Icons.payments_outlined, label: formatCop(price)),
-                    if (step >= 0)
-                      AppPill(
-                        icon: Icons.flag_outlined,
-                        label: 'Paso ${step + 1} de ${_ServiceStepper._steps.length}',
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (step >= 0) ...[
+                        StepProgress(current: step, total: _ServiceStepper._steps.length),
+                        const SizedBox(height: 12),
+                      ],
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          AppPill(icon: Icons.payments_outlined, label: formatCop(price)),
+                          if (step >= 0)
+                            AppPill(
+                              icon: Icons.flag_outlined,
+                              label: 'Paso ${step + 1} de ${_ServiceStepper._steps.length}',
+                            ),
+                        ],
                       ),
-                  ],
+                    ],
+                  ),
                 ),
-              ],
+                  if (driverInfo != null) _DriverInfoRow(info: driverInfo!).animate().fadeIn(duration: 300.ms),
+                  if (nextStop != null) nextStop!,
+                  AnimatedSize(
+                    duration: 350.ms,
+                    curve: Curves.easeInOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: expanded
+                        ? _ServiceStepper(currentStatus: currentStatus).animate().fadeIn(duration: 250.ms)
+                        : const SizedBox(width: double.infinity),
+                  ),
+                ],
+              ),
             ),
           ),
 
-          // Info conductor (si aplica) ────────────────────────────────────
-          if (driverInfo != null)
-            _DriverInfoRow(info: driverInfo!)
-                .animate()
-                .fadeIn(duration: 300.ms),
-
+          // Stays in sight whatever the content above needs.
           if (action != null) action!,
-
-          // Stepper expandido ──────────────────────────────────────────────
-          AnimatedSize(
-            duration: 350.ms,
-            curve: Curves.easeInOutCubic,
-            child: expanded
-                ? _ServiceStepper(currentStatus: currentStatus)
-                    .animate()
-                    .fadeIn(duration: 250.ms)
-                : const SizedBox.shrink(),
-          ),
 
           SizedBox(height: MediaQuery.of(context).padding.bottom + 8),
         ],
       ),
     );
   }
-
-  String _statusDescription(ServiceStatus s) => switch (s) {
-        ServiceStatus.created => 'Tu servicio ha sido registrado',
-        ServiceStatus.searchingDriver => 'Buscando el conductor más cercano…',
-        ServiceStatus.driverAssigned => 'Un conductor ha sido asignado',
-        ServiceStatus.driverAccepted => 'El conductor va hacia tu ubicación',
-        ServiceStatus.driverArrived => 'El conductor está en tu puerta',
-        ServiceStatus.loading => 'Cargando tus pertenencias',
-        ServiceStatus.inTransit => 'Tus cosas están en camino',
-        ServiceStatus.unloading => 'Descargando en el destino',
-        ServiceStatus.completed => '¡Trasteo completado!',
-        ServiceStatus.cancelled => 'El servicio fue cancelado',
-        ServiceStatus.noDriversAvailable => 'No hay conductores disponibles',
-        ServiceStatus.canceledByTimeout => 'Cancelado por tiempo de espera',
-      };
 }
 
 class _StatusIcon extends StatelessWidget {
@@ -410,6 +422,68 @@ class _StatusIcon extends StatelessWidget {
         ServiceStatus.noDriversAvailable => (Icons.search_off, AppColors.error),
         ServiceStatus.canceledByTimeout => (Icons.timer_off_outlined, AppColors.error),
       };
+}
+
+/// Where the driver has to go now, with turn-by-turn directions in the maps app.
+class _NextStop extends StatelessWidget {
+  final Trip trip;
+  const _NextStop({required this.trip});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final delivering = trip.status == ServiceStatus.inTransit || trip.status == ServiceStatus.unloading;
+    final address = delivering ? trip.destinationAddress : trip.originAddress;
+    final point = delivering ? trip.destination : trip.origin;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      ),
+      child: Row(
+        children: [
+          AppBadge.icon(delivering ? Icons.flag_outlined : Icons.inventory_2_outlined),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(delivering ? 'Entrega' : 'Recogida', style: text.bodySmall?.copyWith(color: AppColors.accent)),
+                Text(
+                  address,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleSmall?.copyWith(color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          IconButton(
+            style: IconButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: AppColors.primary),
+            icon: const Icon(Icons.navigation_outlined),
+            tooltip: 'Navegar con el mapa',
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final opened = await launchUrl(
+                Uri.https('www.google.com', '/maps/dir/', {
+                  'api': '1',
+                  'destination': '${point.latitude},${point.longitude}',
+                }),
+                mode: LaunchMode.externalApplication,
+              ).catchError((Object _) => false);
+              if (!opened) {
+                messenger.showSnackBar(const SnackBar(content: Text('No pudimos abrir el mapa')));
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _DriverInfoRow extends StatelessWidget {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The medium truck of lib/core/widgets/sketches.dart, inside the adaptive icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="0.78" android:scaleY="0.78" android:translateX="15.8" android:translateY="27.5">
+        <path android:fillColor="#B9E0D9" android:pathData="M15,13 h43 a3,3 0 0 1 3,3 v32 h-49 v-32 a3,3 0 0 1 3,-3 z" />
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M64,24 h12 l10,12 v12 h-22 z M68,28 v8 h12 l-6.5,-8 z" />
+        <path android:fillColor="#FFFFFF" android:strokeColor="#111413" android:strokeWidth="3" android:pathData="M15,49 a7,7 0 1 0 14,0 a7,7 0 1 0 -14,0 z" />
+        <path android:fillColor="#FFFFFF" android:strokeColor="#111413" android:strokeWidth="3" android:pathData="M68,49 a7,7 0 1 0 14,0 a7,7 0 1 0 -14,0 z" />
+    </group>
+</vector>

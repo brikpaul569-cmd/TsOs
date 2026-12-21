@@ -142,6 +142,7 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
                       Row(
                         children: [
                           Expanded(child: Text('Nueva solicitud', style: text.headlineSmall)),
+                          const SizedBox(width: AppSpacing.md),
                           _Countdown(secondsLeft: _secondsLeft, color: urgent ? AppColors.error : AppColors.primary),
                         ],
                       ),

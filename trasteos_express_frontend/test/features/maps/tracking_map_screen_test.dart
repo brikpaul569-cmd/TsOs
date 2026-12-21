@@ -1,0 +1,113 @@
+import 'package:dartz/dartz.dart' hide State;
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:trasteos_express_frontend/core/di/injection_container.dart';
+import 'package:trasteos_express_frontend/core/enums/user_role.dart';
+import 'package:trasteos_express_frontend/features/auth/domain/entities/user_entity.dart';
+import 'package:trasteos_express_frontend/features/auth/domain/usecases/get_cached_user_usecase.dart';
+import 'package:trasteos_express_frontend/features/maps/data/datasources/maps_remote_datasource.dart';
+import 'package:trasteos_express_frontend/features/maps/presentation/screens/tracking_map_screen.dart';
+import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
+import 'package:trasteos_express_frontend/features/services/data/trip.dart';
+import '../../helpers/fake_maps.dart';
+
+class MockDatasource extends Mock implements ServicesRemoteDatasource {}
+
+class MockMapsDatasource extends Mock implements MapsRemoteDatasource {}
+
+class MockGetCachedUser extends Mock implements GetCachedUserUseCase {}
+
+void main() {
+  Future<void> show(WidgetTester tester, String status, {required String userId}) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    GoogleMapsFlutterPlatform.instance = FakeMaps();
+    FlutterSecureStorage.setMockInitialValues({});
+    await sl.reset();
+    await initializeDependencies();
+    sl.allowReassignment = true;
+    final services = MockDatasource();
+    when(() => services.getById('s1')).thenAnswer((_) async => Trip.fromJson({
+          '_id': 's1',
+          'status': status,
+          'driverId': 'd1',
+          'driver': {'name': 'Luis Mora', 'phone': '300'},
+          'origin': {'coordinates': [-74.08, 4.6]},
+          'destination': {'coordinates': [-74.07, 4.7]},
+          'originAddress': 'Calle 45',
+          'destinationAddress': 'Carrera 7',
+          'totalPrice': 285000,
+        }));
+    sl.registerSingleton<ServicesRemoteDatasource>(services);
+    final maps = MockMapsDatasource();
+    when(() => maps.getDirections(any(), any(), any(), any())).thenAnswer((_) async => null);
+    sl.registerSingleton<MapsRemoteDatasource>(maps);
+    final user = MockGetCachedUser();
+    when(() => user()).thenAnswer((_) async => Right(UserEntity(
+          id: userId,
+          name: 'n',
+          email: 'e',
+          phone: 'p',
+          role: UserRole.user,
+          isApproved: true,
+          isActiveDriver: true,
+        )));
+    sl.registerSingleton<GetCachedUserUseCase>(user);
+
+    await tester.pumpWidget(const MaterialApp(home: TrackingMapScreen(serviceId: 's1')));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  testWidgets('the driver sees one action and the address to go to', (tester) async {
+    await show(tester, 'DRIVER_ACCEPTED', userId: 'd1');
+    expect(find.text('Ve a la recogida'), findsOneWidget);
+    expect(find.text('Calle 45'), findsOneWidget);
+    expect(find.text('Llegué al punto de recogida').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Navegar con el mapa').hitTestable(), findsOneWidget);
+    await close(tester);
+
+    await show(tester, 'IN_TRANSIT', userId: 'd1');
+    expect(find.text('Carrera 7'), findsOneWidget);
+    expect(find.text('Calle 45'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('the client drags the panel to see the steps on a small phone', (tester) async {
+    await show(tester, 'IN_TRANSIT', userId: 'c1');
+    expect(find.text('Luis Mora'), findsOneWidget);
+    expect(find.byTooltip('Navegar con el mapa'), findsNothing);
+    expect(find.text('Cargando muebles'), findsNothing);
+
+    Future<void> drag(double dy) async {
+      await tester.fling(find.text('Tus cosas están en camino'), Offset(0, dy), 800);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    await drag(-120);
+    expect(find.text('Cargando muebles'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await drag(120);
+    expect(find.text('Cargando muebles'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a finished trip offers the way back', (tester) async {
+    await show(tester, 'NO_DRIVERS_AVAILABLE', userId: 'c1');
+    expect(find.text('Volver al inicio').hitTestable(), findsOneWidget);
+    await close(tester);
+  });
+}

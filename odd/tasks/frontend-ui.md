@@ -12,11 +12,11 @@ Objective: a consistent, simple and accessible app UI, delivered in phases the u
 
 | ID | Specs | Route | Status |
 |----|-------|-------|--------|
-| P1 | S1-S3 | inline | done: theme, text scale, shared widgets, applied to every screen; restyled in black and soft mint, waiting for approval |
-| P2 | S1-S3 | inline | implemented, waiting for approval: vehicle cards with drawings, counters, price always visible |
-| P3 | S1-S3 | inline | implemented, waiting for approval: grey map, route line, own markers, progress, driver card. Draggable panel not done |
-| P4 | S1-S3 | inline | pending: driver (one main action per step; home and offer already restyled in P1) |
-| P5 | S1-S3 | inline | pending: access and finish (sign-up in steps, app icon, empty and error states, accessibility) |
+| P1 | S1-S3 | inline | done, approved: theme, text scale, shared widgets, applied to every screen in black and soft mint |
+| P2 | S1-S3 | inline | done, approved: vehicle cards with drawings, counters, price always visible |
+| P3 | S1-S3 | inline | done, approved: grey map, route line, own markers, progress, driver card; the panel now also opens by dragging |
+| P4 | S1-S3 | inline | done, not yet seen by the user: driver wording per step, next address with directions, one fixed action |
+| P5 | S1-S3 | inline | done, not yet seen by the user: driver sign-up in two steps, app icon and launch colour, way back from ended trips, large text checked |
 
 ## Log
 
@@ -34,3 +34,10 @@ Objective: a consistent, simple and accessible app UI, delivered in phases the u
 - The tracking screen asks for the route once per visit; a failure only hides the line.
 - Not checked on a phone or with the live map: map style, route line and markers are only covered by analysis and the polyline decoding test.
 - Risk: item 6 (no test covers how the live map draws).
+- L3 (2026-12-21): "si de una" (approves the black and mint look; continue with the remaining phases).
+- P3 fix: the expanded panel overflowed a 360x640 screen. It now takes at most 80% of the height, scrolls, and keeps the action in sight. The map no longer decides the size of the screen.
+- P4: "Navegar" opens Google Maps in the external app with the coordinates of the next stop.
+- P5: every screen rendered at 360x640 with text at 160% without layout errors; tap size and label guidelines pass on the rendered screens.
+- Evidence: 49 Flutter tests pass, analyzer clean, debug APK builds. Not checked on a phone or with the live map; the icon was only seen as an image.
+- New dev dependency: `google_maps_flutter_platform_interface` (already in the lock file), for the fake map in tests.
+- Risk: item 6 (no test covers how the live map draws or the external maps app).

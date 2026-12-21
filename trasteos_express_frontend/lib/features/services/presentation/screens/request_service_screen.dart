@@ -11,8 +11,8 @@ import '../../../../core/utils/currency.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/route_points.dart';
-import '../../../../core/widgets/sketches.dart';
 import '../../../../core/widgets/step_progress.dart';
+import '../../../../core/widgets/vehicle_option.dart';
 import '../../../../core/utils/vehicle_label.dart';
 
 /// Pantalla paso a paso para solicitar un trasteo.
@@ -320,7 +320,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         ])
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: _VehicleOption(
+            child: VehicleOption(
               type: type,
               description: rooms,
               selected: type == _vehicleType,
@@ -482,62 +482,6 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     );
   }
 
-}
-
-class _VehicleOption extends StatelessWidget {
-  final String type;
-  final String description;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _VehicleOption({
-    required this.type,
-    required this.description,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: selected ? AppColors.primarySoft : AppColors.surface,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-          side: BorderSide(color: selected ? AppColors.primary : Colors.transparent, width: 2),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 12),
-            child: Row(
-              children: [
-                VehicleSketch(size: type),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(vehicleLabel(type), style: text.titleMedium),
-                      Text(description, style: text.bodySmall),
-                    ],
-                  ),
-                ),
-                Icon(
-                  selected ? Icons.check_circle : Icons.circle_outlined,
-                  color: selected ? AppColors.primary : AppColors.textTertiary,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Keeps the price in sight during the whole request.

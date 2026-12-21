@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 
-/// Line drawing of the truck for a service size: SMALL, MEDIUM or LARGE.
+/// Line drawing of the truck for a service size or a registered vehicle type.
 class VehicleSketch extends StatelessWidget {
   final String size;
   final double width;
@@ -11,7 +11,7 @@ class VehicleSketch extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
         size: Size(width, width * 0.6),
-        painter: _TruckPainter(switch (size) { 'SMALL' => 34, 'LARGE' => 66, _ => 50 }),
+        painter: _TruckPainter(switch (size) { 'SMALL' || 'CAMIONETA' => 34, 'LARGE' || 'CAMION' => 66, _ => 50 }),
       );
 }
 

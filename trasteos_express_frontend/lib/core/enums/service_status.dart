@@ -85,4 +85,40 @@ enum ServiceStatus {
         ServiceStatus.noDriversAvailable => 'Sin conductores disponibles',
         ServiceStatus.canceledByTimeout => 'Búsqueda expirada',
       };
+
+  /// Explains the status to the client.
+  String get description => switch (this) {
+        ServiceStatus.created => 'Tu servicio ha sido registrado',
+        ServiceStatus.searchingDriver => 'Buscando el conductor más cercano…',
+        ServiceStatus.driverAssigned => 'Un conductor ha sido asignado',
+        ServiceStatus.driverAccepted => 'El conductor va hacia tu ubicación',
+        ServiceStatus.driverArrived => 'El conductor está en tu puerta',
+        ServiceStatus.loading => 'Cargando tus pertenencias',
+        ServiceStatus.inTransit => 'Tus cosas están en camino',
+        ServiceStatus.unloading => 'Descargando en el destino',
+        ServiceStatus.completed => '¡Trasteo completado!',
+        ServiceStatus.cancelled => 'El servicio fue cancelado',
+        ServiceStatus.noDriversAvailable => 'No hay conductores disponibles',
+        ServiceStatus.canceledByTimeout => 'Cancelado por tiempo de espera',
+      };
+
+  /// [displayLabel] as told to the driver of the trip.
+  String get driverLabel => switch (this) {
+        ServiceStatus.driverAssigned => 'Viaje asignado',
+        ServiceStatus.driverAccepted => 'Ve a la recogida',
+        ServiceStatus.driverArrived => 'Estás en la recogida',
+        ServiceStatus.inTransit => 'Ve a la entrega',
+        _ => displayLabel,
+      };
+
+  /// [description] as told to the driver of the trip.
+  String get driverDescription => switch (this) {
+        ServiceStatus.driverAssigned => 'Acéptalo para empezar',
+        ServiceStatus.driverAccepted => 'El cliente te está esperando',
+        ServiceStatus.driverArrived => 'Avisa cuando empieces a cargar',
+        ServiceStatus.loading => 'Inicia el viaje cuando todo esté cargado',
+        ServiceStatus.inTransit => 'Lleva la carga al destino',
+        ServiceStatus.unloading => 'Finaliza cuando hayas entregado todo',
+        _ => description,
+      };
 }
