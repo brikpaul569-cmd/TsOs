@@ -49,6 +49,8 @@ Assumption: since no admin can be created through the API, S4 includes a `create
 
 Route evidence: no Writer trigger (the units are sequential and depend on shared files `services.service.ts` and `services.controller.ts`), so everything runs inline.
 
+- [x] T11 (inline): fix the confirmed native review findings. Commits 537d83b, 409c207.
+
 ## Log
 
 - L1 (2026-12-15): "puedes dejar estables esos 5 punto y ya no hace falta acelerarnos por salir solo es dejarlo medianammente funcional"
@@ -60,3 +62,9 @@ Route evidence: no Writer trigger (the units are sequential and depend on shared
 - Finding: an incremental lockfile update left two copies of the Nest websocket packages, so the gateway server was null. The lockfile was resolved from scratch; the e2e suite covers it.
 - Finding: rendering screens at 360x640 showed the client home collapsed to its top bar and the driver offer buttons off screen. Both fixed with regression tests.
 - Evidence (2026-12-21): backend 31 unit and 23 e2e tests pass; Flutter 25 tests pass, 0 analyzer issues; debug APK builds with JDK 17. Not run on a physical device or against live Google Maps.
+- 2026-12-21: user request: "Si que revise gentle y adicional quiero mejorar la ui frontend los hacemos por fasese que sugieres".
+- 2026-12-21: native review in three slices (backend, app logic, app screens): all approved and acknowledged, no blocking findings. Not covered: 874b39d, 396d9d1, a0190e5, docs, lockfiles, generated files and some tests.
+- 2026-12-21: T11 evidence: five backend regression tests failed first, then passed. Backend 31 unit and 28 e2e, Flutter 33, analyzer and tsc clean. App tests were written with the fixes, without an observed RED.
+- Left as is: health also reports the database (single endpoint), admin assignment requires an available driver, uploads trust the declared MIME type, retry of a service creation has no test. Existing drivers need approval by an admin. Drivers on a trip at deploy time must go online again by hand.
+- Risk: item 4 (driver reservation and concurrent accepts).
+- Next: frontend UI phases, waiting for the user to confirm order and brand colour.
