@@ -1,0 +1,41 @@
+import '../../../core/enums/service_status.dart';
+import '../../../core/network/api_client.dart';
+import 'trip.dart';
+
+class ServicesRemoteDatasource {
+  final ApiClient apiClient;
+
+  ServicesRemoteDatasource({required this.apiClient});
+
+  /// Own services for a client, assigned ones for a driver, newest first.
+  Future<List<Trip>> list() async {
+    final response = await apiClient.dio.get('/services');
+    return (response.data as List)
+        .map((json) => Trip.fromJson(Map<String, dynamic>.from(json as Map)))
+        .toList();
+  }
+
+  Future<Trip> getById(String id) async {
+    final response = await apiClient.dio.get('/services/$id');
+    return Trip.fromJson(Map<String, dynamic>.from(response.data as Map));
+  }
+
+  Future<void> updateStatus(String id, ServiceStatus status) =>
+      apiClient.dio.patch('/services/$id/status', data: {'status': status.value});
+
+  Future<void> sendDriverLocation({
+    required double latitude,
+    required double longitude,
+    required double heading,
+    required double speed,
+  }) =>
+      apiClient.dio.post('/services/driver/location', data: {
+        'origin': {
+          'type': 'Point',
+          'coordinates': [longitude, latitude],
+        },
+        // The device reports negative values when it cannot measure them.
+        'heading': heading < 0 ? 0 : heading,
+        'speed': speed < 0 ? 0 : speed,
+      });
+}

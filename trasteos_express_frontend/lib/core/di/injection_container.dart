@@ -14,6 +14,11 @@ import '../../features/socket/presentation/cubit/socket_cubit.dart';
 import '../../features/maps/data/datasources/maps_remote_datasource.dart';
 import '../../features/maps/presentation/cubit/map_cubit.dart';
 
+import '../../features/services/data/services_remote_datasource.dart';
+import '../../features/services/presentation/cubit/trip_cubit.dart';
+import '../../features/location/driver_location_publisher.dart';
+import '../config/app_router.dart';
+
 /// Service locator global.
 final sl = GetIt.instance;
 
@@ -77,6 +82,27 @@ Future<void> initializeDependencies() async {
   );
 
   // ────────────────────────────────────────────
+  //  FEATURE: SERVICES
+  // ────────────────────────────────────────────
+  sl.registerLazySingleton(() => ServicesRemoteDatasource(apiClient: sl<ApiClient>()));
+  sl.registerLazySingleton(
+    () => DriverLocationPublisher(datasource: sl<ServicesRemoteDatasource>()),
+  );
+  sl.registerFactoryParam<TripCubit, String, void>(
+    (serviceId, _) => TripCubit(
+      serviceId: serviceId,
+      datasource: sl<ServicesRemoteDatasource>(),
+      getCachedUser: sl<GetCachedUserUseCase>(),
+      socketService: sl<SocketService>(),
+    ),
+  );
+
+  sl<ApiClient>().onSessionExpired = () {
+    endLiveSession();
+    AppRouter.router.go('/login');
+  };
+
+  // ────────────────────────────────────────────
   //  FEATURE: MAPS
   // ────────────────────────────────────────────
   sl.registerLazySingleton<MapsRemoteDatasource>(
@@ -84,4 +110,11 @@ Future<void> initializeDependencies() async {
   );
 
   sl.registerFactory(() => MapCubit(mapsDatasource: sl<MapsRemoteDatasource>()));
+}
+
+/// Stops everything tied to the signed-in user. Must run on logout, or the next
+/// user would inherit this one's socket and location updates.
+void endLiveSession() {
+  sl<DriverLocationPublisher>().stop();
+  sl<SocketService>().disconnect();
 }

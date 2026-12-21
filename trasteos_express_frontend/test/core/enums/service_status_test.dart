@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:trasteos_express/core/enums/service_status.dart';
+import 'package:trasteos_express_frontend/core/enums/service_status.dart';
 
 void main() {
   group('ServiceStatus parsing', () {
@@ -14,8 +14,8 @@ void main() {
       // "ASSIGNED" maps to "DRIVER_ASSIGNED"
       expect(ServiceStatus.fromString('ASSIGNED'), ServiceStatus.driverAssigned);
       
-      // "ON_THE_WAY" maps to "DRIVER_ACCEPTED"
-      expect(ServiceStatus.fromString('ON_THE_WAY'), ServiceStatus.driverAccepted);
+      // "ON_WAY" maps to "DRIVER_ACCEPTED"
+      expect(ServiceStatus.fromString('ON_WAY'), ServiceStatus.driverAccepted);
       
       // "ARRIVED" maps to "DRIVER_ARRIVED"
       expect(ServiceStatus.fromString('ARRIVED'), ServiceStatus.driverArrived);

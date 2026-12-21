@@ -79,15 +79,23 @@ class SocketCubit extends Cubit<SocketState> {
   }
 
   Future<void> connectAndJoin(String serviceId) async {
-    emit(SocketConnecting());
-    await socketService.connect();
+    await _connect();
     socketService.joinService(serviceId);
   }
 
   Future<void> connectAndJoinDriver(String driverId) async {
+    await _connect();
+    socketService.joinDriver(driverId);
+  }
+
+  Future<void> _connect() async {
+    // The connection is shared: if another screen opened it, no event will arrive.
+    if (socketService.isConnected) {
+      if (state is! SocketConnected) emit(const SocketConnected());
+      return;
+    }
     emit(SocketConnecting());
     await socketService.connect();
-    socketService.joinDriver(driverId);
   }
 
   void disconnect() {

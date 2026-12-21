@@ -11,6 +11,8 @@ import '../../../maps/presentation/cubit/map_cubit.dart';
 import '../../../maps/presentation/widgets/home_map_widget.dart';
 import '../../../maps/presentation/widgets/search_bar_widget.dart';
 import '../../../auth/domain/entities/user_entity.dart';
+import '../../../location/driver_location_publisher.dart';
+import '../../../services/presentation/widgets/trips_section.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -24,7 +26,10 @@ class HomeScreen extends StatelessWidget {
       ],
       child: BlocListener<AuthCubit, AuthState>(
         listener: (context, state) {
-          if (state is Unauthenticated) context.go('/login');
+          if (state is Unauthenticated) {
+            endLiveSession();
+            context.go('/login');
+          }
         },
         child: BlocBuilder<AuthCubit, AuthState>(
           builder: (context, state) {
@@ -46,6 +51,12 @@ class HomeScreen extends StatelessWidget {
             return MultiBlocListener(
               listeners: [
                 BlocListener<SocketCubit, SocketState>(
+                  // The last offer stays in the state: react only when it changes, or any
+                  // later socket event would open the same offer again.
+                  listenWhen: (previous, current) =>
+                      current is SocketConnected &&
+                      current.lastDriverOffer !=
+                          (previous is SocketConnected ? previous.lastDriverOffer : null),
                   listener: (context, socketState) {
                     if (socketState is SocketConnected &&
                         socketState.lastDriverOffer != null) {
@@ -118,9 +129,13 @@ class _ClientHomeScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
+        // Every child is positioned: a loose one would shrink the whole screen to its size.
         children: [
           const Positioned.fill(child: HomeMapWidget()),
-          SafeArea(
+          Positioned(
+            top: MediaQuery.paddingOf(context).top,
+            left: 0,
+            right: 0,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
               child: Row(
@@ -129,15 +144,15 @@ class _ClientHomeScaffold extends StatelessWidget {
                     child: Text(
                       'Hola, ${user.name.split(' ').first}',
                       style: const TextStyle(
-                        color: Colors.white,
+                        color: AppColors.textPrimary,
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
-                        shadows: [Shadow(color: Colors.black45, blurRadius: 8)],
+                        shadows: [Shadow(color: Colors.white, blurRadius: 8)],
                       ),
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.logout, color: Colors.white),
+                    icon: const Icon(Icons.logout, color: AppColors.textPrimary),
                     tooltip: 'Cerrar sesión',
                     onPressed: () => context.read<AuthCubit>().logout(),
                   ),
@@ -149,7 +164,14 @@ class _ClientHomeScaffold extends StatelessWidget {
             left: AppSpacing.md,
             right: AppSpacing.md,
             bottom: AppSpacing.lg,
-            child: _ClientFloatingCard(user: user),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // The keyboard leaves no room for both.
+                if (MediaQuery.viewInsetsOf(context).bottom == 0) const TripsSection(),
+                _ClientFloatingCard(user: user),
+              ],
+            ),
           ),
         ],
       ),
@@ -257,10 +279,10 @@ class _HeaderBackground extends StatelessWidget {
                     width: 60,
                     height: 60,
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.25),
+                      color: Colors.white.withValues(alpha: 0.25),
                       shape: BoxShape.circle,
                       border:
-                          Border.all(color: Colors.white.withOpacity(0.5), width: 2),
+                          Border.all(color: Colors.white.withValues(alpha: 0.5), width: 2),
                     ),
                     child: Center(
                       child: Text(
@@ -292,7 +314,7 @@ class _HeaderBackground extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 3),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.2),
+                            color: Colors.white.withValues(alpha: 0.2),
                             borderRadius:
                                 BorderRadius.circular(AppSpacing.radiusFull),
                           ),
@@ -332,73 +354,6 @@ class _HeaderBackground extends StatelessWidget {
   }
 }
 
-// ─── Contenido para CLIENTE ───────────────────────────────────────────────────
-
-class _UserContent extends StatelessWidget {
-  final UserEntity user;
-  const _UserContent({required this.user});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Stats rápidas
-        Row(
-          children: [
-            _StatCard(
-              icon: Icons.history_outlined,
-              label: 'Servicios',
-              value: '0',
-              color: AppColors.info,
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            _StatCard(
-              icon: Icons.star_outline_rounded,
-              label: 'Valoración',
-              value: '—',
-              color: AppColors.warning,
-            ),
-          ],
-        ).animate().fadeIn(delay: 100.ms),
-
-        const SizedBox(height: AppSpacing.lg),
-
-        // Acción principal
-        _ActionCard(
-          icon: Icons.add_location_alt_outlined,
-          title: 'Solicitar trasteo',
-          subtitle: 'Consigue un conductor para tu mudanza ahora',
-          color: AppColors.primary,
-          onTap: () {
-            context.push('/request-service');
-          },
-        ).animate().fadeIn(delay: 200.ms).slideY(begin: 0.1),
-
-        const SizedBox(height: AppSpacing.sm),
-
-        _ActionCard(
-          icon: Icons.map_outlined,
-          title: 'Ver seguimiento de prueba',
-          subtitle: 'Simula el estado de un servicio en vivo',
-          color: AppColors.info,
-          onTap: () => context.push('/tracking/dummy-service-123'),
-        ).animate().fadeIn(delay: 300.ms).slideY(begin: 0.1),
-
-        const SizedBox(height: AppSpacing.lg),
-
-        _SectionTitle(label: 'Servicios recientes'),
-        const SizedBox(height: AppSpacing.sm),
-
-        _EmptyState(
-          icon: Icons.history_toggle_off_outlined,
-          message: 'Aún no tienes servicios.\n¡Solicita tu primer trasteo!',
-        ).animate().fadeIn(delay: 400.ms),
-      ],
-    );
-  }
-}
-
 // ─── Contenido para CONDUCTOR ─────────────────────────────────────────────────
 
 class _DriverContent extends StatefulWidget {
@@ -411,34 +366,52 @@ class _DriverContent extends StatefulWidget {
 
 class _DriverContentState extends State<_DriverContent> {
   bool _isUpdatingAvailability = false;
-
+  final _location = sl<DriverLocationPublisher>();
   @override
   void initState() {
     super.initState();
     if (widget.user.available == true) {
       context.read<SocketCubit>().connectAndJoinDriver(widget.user.id);
+      _startPublishing();
     }
   }
+
+  /// Without a position the backend never offers trips, so say so instead of failing silently.
+  Future<void> _startPublishing() async {
+    final problem = await _location.ensurePermission();
+    if (!mounted) return;
+    if (problem == null) {
+      _location.start();
+    } else {
+      _showMessage(problem);
+    }
+  }
+
+  void _showMessage(String message) => ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
 
   Future<void> _toggleAvailability(bool nextValue) async {
     if (_isUpdatingAvailability) return;
     setState(() => _isUpdatingAvailability = true);
-
-    final error = await context.read<AuthCubit>().updateDriverAvailability(nextValue);
+    final authCubit = context.read<AuthCubit>();
+    final error = (nextValue ? await _location.ensurePermission() : null) ??
+        await authCubit.updateDriverAvailability(nextValue);
 
     if (!mounted) return;
     setState(() => _isUpdatingAvailability = false);
 
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error), behavior: SnackBarBehavior.floating),
-      );
+      _showMessage(error);
       return;
     }
 
     final userId = (context.read<AuthCubit>().state as Authenticated).user.id;
     if (nextValue) {
       context.read<SocketCubit>().connectAndJoinDriver(userId);
+      _location.start();
+    } else {
+      _location.stop();
     }
   }
 
@@ -488,23 +461,7 @@ class _DriverContentState extends State<_DriverContent> {
 
         const SizedBox(height: AppSpacing.sm),
 
-        _ActionCard(
-          icon: Icons.map_outlined,
-          title: 'Ver seguimiento de prueba',
-          subtitle: 'Visualiza el panel de estados del servicio',
-          color: AppColors.info,
-          onTap: () => context.push('/tracking/dummy-service-123'),
-        ).animate().fadeIn(delay: 300.ms),
-
-        const SizedBox(height: AppSpacing.lg),
-
-        _SectionTitle(label: 'Servicios recientes'),
-        const SizedBox(height: AppSpacing.sm),
-
-        _EmptyState(
-          icon: Icons.directions_car_outlined,
-          message: 'Aún no has completado ningún servicio.',
-        ).animate().fadeIn(delay: 400.ms),
+        const TripsSection(showHistory: true),
       ],
     );
   }
@@ -535,7 +492,7 @@ class _StatCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.04),
+              color: Colors.black.withValues(alpha: 0.04),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
@@ -547,7 +504,7 @@ class _StatCard extends StatelessWidget {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
+                color: color.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: Icon(icon, color: color, size: 20),
@@ -586,86 +543,6 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-class _ActionCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _ActionCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-          border: Border.all(color: color.withOpacity(0.15)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [color.withOpacity(0.8), color],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              ),
-              child: Icon(icon, color: Colors.white, size: 24),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textTertiary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right, color: AppColors.textTertiary),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _AvailabilityCard extends StatelessWidget {
   final bool isActive;
   final bool isLoading;
@@ -692,7 +569,7 @@ class _AvailabilityCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         boxShadow: [
           BoxShadow(
-            color: (isActive ? AppColors.success : Colors.black).withOpacity(0.1),
+            color: (isActive ? AppColors.success : Colors.black).withValues(alpha: 0.1),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -708,7 +585,7 @@ class _AvailabilityCard extends StatelessWidget {
               shape: BoxShape.circle,
               color: isActive ? Colors.white : AppColors.textTertiary,
               boxShadow: isActive
-                  ? [BoxShadow(color: Colors.white.withOpacity(0.6), blurRadius: 6)]
+                  ? [BoxShadow(color: Colors.white.withValues(alpha: 0.6), blurRadius: 6)]
                   : [],
             ),
           ),
@@ -732,7 +609,7 @@ class _AvailabilityCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     color: isActive
-                        ? Colors.white.withOpacity(0.8)
+                        ? Colors.white.withValues(alpha: 0.8)
                         : AppColors.textTertiary,
                   ),
                 ),
@@ -741,8 +618,8 @@ class _AvailabilityCard extends StatelessWidget {
           ),
           Switch(
             value: isActive,
-            activeColor: Colors.white,
-            activeTrackColor: Colors.white.withOpacity(0.3),
+            activeThumbColor: Colors.white,
+            activeTrackColor: Colors.white.withValues(alpha: 0.3),
             inactiveThumbColor: AppColors.textTertiary,
             inactiveTrackColor: AppColors.border,
             onChanged: isLoading ? null : onChanged,
@@ -776,7 +653,7 @@ class _VehicleCard extends StatelessWidget {
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              color: AppColors.info.withOpacity(0.1),
+              color: AppColors.info.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
             ),
             child: const Icon(Icons.local_shipping_outlined,
@@ -813,7 +690,7 @@ class _VehicleCard extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: AppColors.info.withOpacity(0.1),
+                color: AppColors.info.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
               ),
               child: Text(
@@ -834,52 +711,3 @@ class _VehicleCard extends StatelessWidget {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  final String label;
-  const _SectionTitle({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      label,
-      style: const TextStyle(
-        fontWeight: FontWeight.w800,
-        fontSize: 17,
-        color: AppColors.textPrimary,
-        letterSpacing: -0.3,
-      ),
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  final IconData icon;
-  final String message;
-  const _EmptyState({required this.icon, required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, size: 48, color: AppColors.textTertiary),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.textTertiary,
-              fontSize: 14,
-              height: 1.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

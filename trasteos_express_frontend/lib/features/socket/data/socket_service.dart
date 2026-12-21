@@ -2,148 +2,128 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
-
 import '../../../core/config/app_constants.dart';
 
-/// Servicio encargado de conectar por WebSockets a NestJS
-/// y transmitir los eventos en vivo del trasteo.
+typedef SocketFactory = io.Socket Function(String url, Map<String, dynamic> options);
+
+/// Single WebSocket connection to the backend, shared by the whole app.
+///
+/// The server forgets room membership when a connection drops, so the wanted
+/// rooms are remembered here and joined on every connect, including reconnects.
 class SocketService {
+  static const _statusEvents = [
+    'driverAssigned',
+    'driverAccepted',
+    'driverArrived',
+    'loadingStarted',
+    'inTransit',
+    'unloadingStarted',
+    'serviceCompleted',
+    'service:batchExpanded',
+    'service:noDriversAvailable',
+    'service:canceledByTimeout',
+  ];
+  static const _offerEvents = [
+    'driver:offerReceived',
+    'driver:offerExpired',
+    'driver:offerTaken',
+  ];
+
   final FlutterSecureStorage _storage;
+  final SocketFactory _createSocket;
   io.Socket? _socket;
 
-  // StreamControllers para canalizar los eventos del socket hacia la UI
-  final _serviceUpdatedController =
-      StreamController<Map<String, dynamic>>.broadcast();
-  final _driverLocationController =
-      StreamController<Map<String, dynamic>>.broadcast();
-  final _driverOfferController =
-      StreamController<Map<String, dynamic>>.broadcast();
+  final Set<String> _serviceRooms = {};
+  String? _driverRoom;
+
+  final _serviceUpdatedController = StreamController<Map<String, dynamic>>.broadcast();
+  final _driverLocationController = StreamController<Map<String, dynamic>>.broadcast();
+  final _driverOfferController = StreamController<Map<String, dynamic>>.broadcast();
   final _connectionStateController = StreamController<bool>.broadcast();
 
-  SocketService({required FlutterSecureStorage storage}) : _storage = storage;
+  SocketService({required FlutterSecureStorage storage, SocketFactory? socketFactory})
+      : _storage = storage,
+        _createSocket = socketFactory ?? ((url, options) => io.io(url, options));
 
-  // Getters para exponer streams reactivos
-  Stream<Map<String, dynamic>> get serviceUpdatedStream =>
-      _serviceUpdatedController.stream;
-  Stream<Map<String, dynamic>> get driverLocationStream =>
-      _driverLocationController.stream;
-  Stream<Map<String, dynamic>> get driverOfferStream =>
-      _driverOfferController.stream;
+  Stream<Map<String, dynamic>> get serviceUpdatedStream => _serviceUpdatedController.stream;
+  Stream<Map<String, dynamic>> get driverLocationStream => _driverLocationController.stream;
+  Stream<Map<String, dynamic>> get driverOfferStream => _driverOfferController.stream;
   Stream<bool> get connectionStateStream => _connectionStateController.stream;
 
   bool get isConnected => _socket?.connected ?? false;
 
-  /// Conecta al servidor WebSocket pasando el token JWT en las cabeceras (headers / auth).
+  /// Opens the connection if there is none. Safe to call repeatedly.
   Future<void> connect() async {
-    if (_socket != null && _socket!.connected) return;
-
+    if (_socket != null) return;
     final token = await _storage.read(key: AppConstants.jwtStorageKey);
+    // Checked again: another caller may have connected during the await.
+    if (token == null || _socket != null) return;
 
-    _socket = io.io(
+    final socket = _socket = _createSocket(
       AppConstants.socketUrl,
       io.OptionBuilder()
-          .setTransports(['websocket']) // Forzar transporte WebSocket
+          .setTransports(['websocket'])
           .disableAutoConnect()
-          .setAuth({'token': token}) // Mandar JWT en handshake
-          .setExtraHeaders({'Authorization': 'Bearer $token'})
-          // ponytail: reconexión explícita ante cold starts de Render free tier.
-          // ceiling: intentos infinitos; limitar con .setReconnectionAttempts(N) si se prefiere.
+          // Without it the library reuses the previous user's connection and token.
+          .enableForceNew()
+          .setAuth({'token': token})
           .enableReconnection()
           .setReconnectionDelay(2000)
           .setReconnectionDelayMax(10000)
           .build(),
     );
 
-    _socket!.onConnect((_) {
-      if (kDebugMode) debugPrint('[Socket] Connected to server successfully');
+    socket.on('connect', (_) {
+      _joinRooms();
       _connectionStateController.add(true);
     });
-
-    _socket!.onDisconnect((_) {
-      if (kDebugMode) debugPrint('[Socket] Disconnected from server');
+    socket.on('disconnect', (_) => _connectionStateController.add(false));
+    socket.on('connect_error', (error) {
+      if (kDebugMode) debugPrint('[Socket] Connect error: $error');
       _connectionStateController.add(false);
     });
 
-    _socket!.onConnectError((err) {
-      if (kDebugMode) debugPrint('[Socket] Connect error: $err');
-      _connectionStateController.add(false);
-    });
-
-    // ── Escuchar eventos de actualización de estados ──
-    _socket!.on('serviceUpdated', (data) {
-      if (kDebugMode) debugPrint('[Socket] Event serviceUpdated: $data');
-      _serviceUpdatedController.add(Map<String, dynamic>.from(data));
-    });
-
-    _socket!.on('driverLocation', (data) {
-      if (kDebugMode) debugPrint('[Socket] Event driverLocation: $data');
-      _driverLocationController.add(Map<String, dynamic>.from(data));
-    });
-
-    // Soportar también eventos legacy/directos mapeados en backend
-    final granularStatusEvents = [
-      'service:created',
-      'driverAssigned',
-      'driverAccepted',
-      'driverArrived',
-      'loadingStarted',
-      'inTransit',
-      'unloadingStarted',
-      'serviceCompleted',
-      'service:batchExpanded',
-      'service:noDriversAvailable',
-      'service:canceledByTimeout',
-    ];
-
-    for (final event in granularStatusEvents) {
-      _socket!.on(event, (data) {
-        if (kDebugMode) debugPrint('[Socket] Granular event $event: $data');
-        _serviceUpdatedController.add({
-          'event': event,
-          ...Map<String, dynamic>.from(data),
-        });
-      });
+    socket.on('serviceUpdated', (data) => _forward(_serviceUpdatedController, data));
+    socket.on('driverLocation', (data) => _forward(_driverLocationController, data));
+    for (final event in _statusEvents) {
+      socket.on(event, (data) => _forward(_serviceUpdatedController, data, event));
+    }
+    for (final event in _offerEvents) {
+      socket.on(event, (data) => _forward(_driverOfferController, data, event));
     }
 
-    // ── Escuchar eventos de ofertas (Conductor) ──
-    final offerEvents = [
-      'driver:offerReceived',
-      'driver:offerExpired',
-      'driver:offerTaken',
-    ];
-
-    for (final event in offerEvents) {
-      _socket!.on(event, (data) {
-        if (kDebugMode) debugPrint('[Socket] Offer event $event: $data');
-        _driverOfferController.add({
-          'event': event,
-          ...Map<String, dynamic>.from(data),
-        });
-      });
-    }
-
-    _socket!.connect();
+    socket.connect();
   }
 
-  /// Une la sesión WebSocket del cliente a la sala del servicio correspondiente.
+  void _forward(StreamController<Map<String, dynamic>> target, dynamic data, [String? event]) {
+    if (data is! Map) return;
+    target.add({...Map<String, dynamic>.from(data), if (event != null) 'event': event});
+  }
+
+  void _joinRooms() {
+    for (final id in _serviceRooms) {
+      _socket?.emit('joinService', id);
+    }
+    if (_driverRoom != null) _socket?.emit('joinDriver', _driverRoom);
+  }
+
+  /// Subscribes to a service now, or as soon as the connection is up.
   void joinService(String serviceId) {
-    if (_socket != null && _socket!.connected) {
-      if (kDebugMode) debugPrint('[Socket] Joining service room: $serviceId');
-      _socket!.emit('joinService', serviceId);
-    }
+    _serviceRooms.add(serviceId);
+    if (isConnected) _socket!.emit('joinService', serviceId);
   }
 
-  /// Une la sesión WebSocket a la sala del conductor para recibir ofertas.
+  /// Subscribes to a driver's offers now, or as soon as the connection is up.
   void joinDriver(String driverId) {
-    if (_socket != null && _socket!.connected) {
-      if (kDebugMode) debugPrint('[Socket] Joining driver room: $driverId');
-      _socket!.emit('joinDriver', driverId);
-    }
+    _driverRoom = driverId;
+    if (isConnected) _socket!.emit('joinDriver', driverId);
   }
 
-  /// Desconecta el Socket y libera recursos.
+  /// Closes the connection and forgets its rooms. Must run on logout.
   void disconnect() {
-    _socket?.disconnect();
+    _serviceRooms.clear();
+    _driverRoom = null;
+    _socket?.dispose();
     _socket = null;
     _connectionStateController.add(false);
   }

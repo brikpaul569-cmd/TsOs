@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -43,7 +42,7 @@ class _RegisterScreenState extends State<RegisterScreen>
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
   String _vehicleType = 'CAMIONETA';
-  String _vehicleColor = '#FFFFFF';
+  final String _vehicleColor = '#FFFFFF';
 
   late final TabController _tabController;
 
@@ -158,7 +157,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                               width: 64,
                               height: 64,
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.2),
+                                color: Colors.white.withValues(alpha: 0.2),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
@@ -209,7 +208,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                           const SizedBox(height: AppSpacing.lg),
 
                           // ── Campos base ──────────────────────────────────
-                          _SectionLabel(
+                          const _SectionLabel(
                             icon: Icons.person_outline,
                             label: 'Información personal',
                           ),
@@ -342,7 +341,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Text(
+                              const Text(
                                 '¿Ya tienes cuenta? ',
                                 style: TextStyle(color: AppColors.textSecondary),
                               ),
@@ -394,7 +393,7 @@ class _RoleTab extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           boxShadow: [
             BoxShadow(
-              color: AppColors.primary.withOpacity(0.4),
+              color: AppColors.primary.withValues(alpha: 0.4),
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),
@@ -542,7 +541,7 @@ class _DriverFields extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: AppSpacing.lg),
-        _SectionLabel(
+        const _SectionLabel(
           icon: Icons.local_shipping_outlined,
           label: 'Información del vehículo',
         ),
@@ -560,7 +559,7 @@ class _DriverFields extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: selected
-                      ? AppColors.primary.withOpacity(0.1)
+                      ? AppColors.primary.withValues(alpha: 0.1)
                       : AppColors.surfaceVariant,
                   borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                   border: Border.all(

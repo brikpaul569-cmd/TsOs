@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
-
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/enums/service_status.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
+import '../../../services/presentation/cubit/trip_cubit.dart';
 import '../widgets/tracking_map_widget.dart';
 
 class TrackingMapScreen extends StatefulWidget {
@@ -26,16 +26,15 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Coordenadas dummy en Bogotá
-    const origin = LatLng(4.6097, -74.0817);
-    const destination = LatLng(4.6158, -74.0721);
-
-    return BlocProvider(
-      create: (context) => sl<SocketCubit>()..connectAndJoin(widget.serviceId),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => sl<TripCubit>(param1: widget.serviceId)..load()),
+        BlocProvider(create: (_) => sl<SocketCubit>()..connectAndJoin(widget.serviceId)),
+      ],
       child: Scaffold(
         extendBodyBehindAppBar: true,
         appBar: AppBar(
-          backgroundColor: Colors.white.withOpacity(0.95),
+          backgroundColor: Colors.white.withValues(alpha: 0.95),
           elevation: 0,
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.textPrimary),
@@ -62,70 +61,100 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
           ),
           centerTitle: true,
         ),
-        body: BlocBuilder<SocketCubit, SocketState>(
+        body: BlocConsumer<TripCubit, TripState>(
+          listenWhen: (previous, current) => current.error != null && current.trip != null,
+          listener: (context, state) => ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(state.error!), backgroundColor: AppColors.error),
+          ),
           builder: (context, state) {
-            LatLng? driverPos;
-            ServiceStatus currentStatus = ServiceStatus.created;
-            Map<String, dynamic>? driverInfo;
-
-            if (state is SocketConnected) {
-              // Ubicación del conductor
-              final locPayload = state.lastDriverLocation;
-              if (locPayload != null && locPayload['coordinates'] != null) {
-                final coords = locPayload['coordinates'] as List;
-                if (coords.length >= 2) {
-                  driverPos = LatLng(
-                    double.parse(coords[1].toString()),
-                    double.parse(coords[0].toString()),
-                  );
-                }
-              }
-
-              // Estado del servicio
-              final updatePayload = state.lastServiceUpdate;
-              if (updatePayload != null && updatePayload['status'] != null) {
-                currentStatus =
-                    ServiceStatus.fromString(updatePayload['status'].toString());
-              }
-
-              // Info del conductor si existe
-              if (updatePayload != null && updatePayload['driver'] != null) {
-                driverInfo = updatePayload['driver'] as Map<String, dynamic>?;
-              }
+            final trip = state.trip;
+            if (trip == null) {
+              return _LoadingOrError(error: state.error, onRetry: context.read<TripCubit>().load);
             }
-
             return Stack(
               children: [
-                // ── Mapa ───────────────────────────────────────────────────
                 TrackingMapWidget(
-                  origin: origin,
-                  destination: destination,
-                  driverLocation: driverPos,
+                  origin: trip.origin,
+                  destination: trip.destination,
+                  driverLocation: state.driverLocation,
                 ),
-
-                // ── Indicador de conexión ───────────────────────────────────
                 Positioned(
                   top: kToolbarHeight + MediaQuery.of(context).padding.top + 8,
                   right: 16,
-                  child: _ConnectionBadge(state: state),
+                  child: BlocBuilder<SocketCubit, SocketState>(
+                    builder: (_, socketState) => _ConnectionBadge(state: socketState),
+                  ),
                 ),
-
-                // ── Panel de estado inferior ────────────────────────────────
                 Positioned(
                   bottom: 0,
                   left: 0,
                   right: 0,
                   child: _StatusPanel(
-                    currentStatus: currentStatus,
-                    driverInfo: driverInfo,
+                    currentStatus: trip.status,
+                    // Drivers do not need their own contact card.
+                    driverInfo: state.isDriver ? null : trip.driver,
+                    action: state.isDriver && trip.status.nextForDriver != null
+                        ? _DriverAction(
+                            label: trip.status.driverActionLabel!,
+                            isLoading: state.isUpdating,
+                            onPressed: context.read<TripCubit>().advance,
+                          )
+                        : null,
                     expanded: _panelExpanded,
-                    onToggle: () =>
-                        setState(() => _panelExpanded = !_panelExpanded),
+                    onToggle: () => setState(() => _panelExpanded = !_panelExpanded),
                   ),
                 ),
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadingOrError extends StatelessWidget {
+  final String? error;
+  final VoidCallback onRetry;
+
+  const _LoadingOrError({required this.error, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: error == null
+          ? const CircularProgressIndicator(color: AppColors.primary)
+          : Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(error!, textAlign: TextAlign.center),
+                  const SizedBox(height: AppSpacing.md),
+                  ElevatedButton(onPressed: onRetry, child: const Text('Reintentar')),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _DriverAction extends StatelessWidget {
+  final String label;
+  final bool isLoading;
+  final VoidCallback onPressed;
+
+  const _DriverAction({required this.label, required this.isLoading, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: SizedBox(
+        width: double.infinity,
+        child: ElevatedButton(
+          onPressed: isLoading ? null : onPressed,
+          child: Text(isLoading ? 'Actualizando…' : label),
         ),
       ),
     );
@@ -153,7 +182,7 @@ class _ConnectionBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -194,7 +223,7 @@ class _PulsingDot extends StatelessWidget {
             width: 10,
             height: 10,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.25),
+              color: color.withValues(alpha: 0.25),
               shape: BoxShape.circle,
             ),
           )
@@ -217,12 +246,14 @@ class _PulsingDot extends StatelessWidget {
 class _StatusPanel extends StatelessWidget {
   final ServiceStatus currentStatus;
   final Map<String, dynamic>? driverInfo;
+  final Widget? action;
   final bool expanded;
   final VoidCallback onToggle;
 
   const _StatusPanel({
     required this.currentStatus,
     required this.driverInfo,
+    this.action,
     required this.expanded,
     required this.onToggle,
   });
@@ -307,6 +338,8 @@ class _StatusPanel extends StatelessWidget {
                 .animate()
                 .fadeIn(duration: 300.ms),
 
+          if (action != null) action!,
+
           // Stepper expandido ──────────────────────────────────────────────
           AnimatedSize(
             duration: 350.ms,
@@ -351,7 +384,7 @@ class _StatusIcon extends StatelessWidget {
       width: 44,
       height: 44,
       decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
+        color: color.withValues(alpha: 0.12),
         shape: BoxShape.circle,
       ),
       child: Icon(icon, color: color, size: 22),
@@ -382,7 +415,7 @@ class _DriverInfoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = info['name']?.toString() ?? 'Conductor asignado';
     final phone = info['phone']?.toString();
-    final vehicle = info['vehicle'] as Map<String, dynamic>?;
+    final vehicle = info['vehicle'] as Map?;
     final plate = vehicle?['plate']?.toString() ?? info['vehiclePlate']?.toString();
 
     return Padding(
@@ -394,7 +427,7 @@ class _DriverInfoRow extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.1),
+              color: AppColors.primary.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
             child: Center(
@@ -429,13 +462,13 @@ class _DriverInfoRow extends StatelessWidget {
           if (phone != null)
             Container(
               decoration: BoxDecoration(
-                color: AppColors.success.withOpacity(0.1),
+                color: AppColors.success.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: IconButton(
                 icon: const Icon(Icons.call_outlined,
                     color: AppColors.success, size: 20),
-                onPressed: () {},
+                onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone)),
                 tooltip: 'Llamar al conductor',
               ),
             ),
@@ -474,9 +507,9 @@ class _ServiceStepper extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: AppColors.error.withOpacity(0.1),
+            color: AppColors.error.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.error.withOpacity(0.3)),
+            border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
           ),
           child: Row(
             children: [
@@ -542,13 +575,13 @@ class _ServiceStepper extends StatelessWidget {
                                   : AppColors.surfaceVariant,
                           border: isActive
                               ? Border.all(
-                                  color: AppColors.primary.withOpacity(0.3),
+                                  color: AppColors.primary.withValues(alpha: 0.3),
                                   width: 3)
                               : null,
                           boxShadow: isActive
                               ? [
                                   BoxShadow(
-                                    color: AppColors.primary.withOpacity(0.3),
+                                    color: AppColors.primary.withValues(alpha: 0.3),
                                     blurRadius: 8,
                                   ),
                                 ]
@@ -605,7 +638,7 @@ class _ServiceStepper extends StatelessWidget {
                       height: 16,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppColors.primary.withOpacity(0.6),
+                        color: AppColors.primary.withValues(alpha: 0.6),
                       ),
                     ).animate(onPlay: (c) => c.repeat()).rotate(duration: 1200.ms),
                   ),

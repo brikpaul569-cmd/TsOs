@@ -1,0 +1,81 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:trasteos_express_frontend/features/location/driver_location_publisher.dart';
+import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
+
+class MockDatasource extends Mock implements ServicesRemoteDatasource {}
+
+class FakeGeolocator extends Fake implements GeolocatorPlatform {
+  LocationPermission permission = LocationPermission.whileInUse;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<LocationPermission> checkPermission() async => permission;
+
+  @override
+  Future<LocationPermission> requestPermission() async => permission;
+
+  @override
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) async => Position(
+        latitude: 4.6,
+        longitude: -74.08,
+        timestamp: DateTime(2026),
+        accuracy: 1,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+      );
+}
+
+void main() {
+  late MockDatasource datasource;
+  late FakeGeolocator geolocator;
+  late DriverLocationPublisher publisher;
+
+  Future<void> send() => datasource.sendDriverLocation(
+        latitude: any(named: 'latitude'),
+        longitude: any(named: 'longitude'),
+        heading: any(named: 'heading'),
+        speed: any(named: 'speed'),
+      );
+
+  setUp(() {
+    datasource = MockDatasource();
+    geolocator = FakeGeolocator();
+    when(send).thenAnswer((_) async {});
+    publisher = DriverLocationPublisher(datasource: datasource, geolocator: geolocator);
+  });
+
+  testWidgets('keeps sending while parked and stops on demand', (tester) async {
+    publisher.start();
+    await tester.pump();
+    await tester.pump(DriverLocationPublisher.interval);
+    await tester.pump(DriverLocationPublisher.interval);
+    verify(send).called(3);
+
+    publisher.stop();
+    await tester.pump(DriverLocationPublisher.interval * 2);
+    verifyNever(send);
+  });
+
+  testWidgets('a failed request does not stop the next ones', (tester) async {
+    when(send).thenThrow(Exception('offline'));
+    publisher.start();
+    await tester.pump();
+    await tester.pump(DriverLocationPublisher.interval);
+    verify(send).called(2);
+    publisher.stop();
+  });
+
+  test('explains a missing permission', () async {
+    expect(await publisher.ensurePermission(), isNull);
+    geolocator.permission = LocationPermission.denied;
+    expect(await publisher.ensurePermission(), isNotNull);
+  });
+}

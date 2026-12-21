@@ -45,6 +45,32 @@ enum ServiceStatus {
       this == ServiceStatus.noDriversAvailable ||
       this == ServiceStatus.canceledByTimeout;
 
+  /// Being searched, assigned or executed right now.
+  bool get isActive => !isTerminal && this != ServiceStatus.created;
+
+  /// Next step the assigned driver may take, or null if there is none.
+  /// Mirrors the transitions enforced by the backend.
+  ServiceStatus? get nextForDriver => switch (this) {
+        ServiceStatus.driverAssigned => ServiceStatus.driverAccepted,
+        ServiceStatus.driverAccepted => ServiceStatus.driverArrived,
+        ServiceStatus.driverArrived => ServiceStatus.loading,
+        ServiceStatus.loading => ServiceStatus.inTransit,
+        ServiceStatus.inTransit => ServiceStatus.unloading,
+        ServiceStatus.unloading => ServiceStatus.completed,
+        _ => null,
+      };
+
+  /// Button text for [nextForDriver].
+  String? get driverActionLabel => switch (this) {
+        ServiceStatus.driverAssigned => 'Aceptar viaje',
+        ServiceStatus.driverAccepted => 'Llegué al punto de recogida',
+        ServiceStatus.driverArrived => 'Empezar a cargar',
+        ServiceStatus.loading => 'Iniciar viaje',
+        ServiceStatus.inTransit => 'Llegué al destino, descargar',
+        ServiceStatus.unloading => 'Finalizar servicio',
+        _ => null,
+      };
+
   String get displayLabel => switch (this) {
         ServiceStatus.created => 'Creado',
         ServiceStatus.searchingDriver => 'Buscando conductor…',

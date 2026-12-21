@@ -12,6 +12,9 @@ class ApiClient {
   late final Dio _dio;
   final FlutterSecureStorage _storage;
 
+  /// Called when the backend rejects the session (expired or invalid token).
+  VoidCallback? onSessionExpired;
+
   ApiClient({required FlutterSecureStorage storage}) : _storage = storage {
     _dio = Dio(
       BaseOptions(
@@ -35,8 +38,9 @@ class ApiClient {
     if (kDebugMode) {
       _dio.interceptors.add(
         LogInterceptor(
-          requestBody: true,
-          responseBody: true,
+          // Headers and bodies carry tokens and passwords: never log them.
+          requestHeader: false,
+          responseHeader: false,
           logPrint: (obj) => debugPrint('[Dio] $obj'),
         ),
       );
@@ -62,11 +66,11 @@ class ApiClient {
     DioException err,
     ErrorInterceptorHandler handler,
   ) async {
-    if (err.response?.statusCode == 401) {
-      // Token expirado → limpiar almacenamiento.
-      // El AuthCubit se encargará de redirigir al login.
+    // Un 401 en /auth/* son credenciales incorrectas, no una sesión vencida.
+    if (err.response?.statusCode == 401 && !err.requestOptions.path.startsWith('/auth/')) {
       await _storage.delete(key: AppConstants.jwtStorageKey);
       await _storage.delete(key: AppConstants.userStorageKey);
+      onSessionExpired?.call();
     }
     handler.next(err);
   }

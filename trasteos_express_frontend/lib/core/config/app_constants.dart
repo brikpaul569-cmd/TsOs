@@ -1,21 +1,19 @@
-/// Constantes globales de la aplicación Trasteos Express.
-///
-/// Las URLs base se configuran aquí para apuntar al backend NestJS.
-/// En producción, cámbiala por el dominio real.
 import 'package:flutter/foundation.dart';
 
+/// Constantes globales de la aplicación Trasteos Express.
 abstract final class AppConstants {
   // ── API ──
+  /// Set per build: `flutter build apk --dart-define=API_BASE_URL=https://api.example.com`.
+  /// Defaults to a backend on the development machine, as seen from web or the Android emulator.
+  static const String _configuredUrl = String.fromEnvironment('API_BASE_URL');
+
   static String get apiBaseUrl {
-    if (kIsWeb) return 'http://localhost:3000'; // web
-    return 'http://10.0.2.2:3000'; // emulador Android
+    if (_configuredUrl.isNotEmpty) return _configuredUrl;
+    return kIsWeb ? 'http://localhost:3000' : 'http://10.0.2.2:3000';
   }
 
   // ── WebSocket ──
-  static String get socketUrl {
-    if (kIsWeb) return 'http://localhost:3000';
-    return 'http://10.0.2.2:3000';
-  }
+  static String get socketUrl => apiBaseUrl;
 
   // ── Secure Storage Keys ──
   static const String jwtStorageKey = 'trasteos_jwt_token';

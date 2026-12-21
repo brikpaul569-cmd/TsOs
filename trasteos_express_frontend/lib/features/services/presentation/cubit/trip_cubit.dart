@@ -1,0 +1,119 @@
+import 'dart:async';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../../../../core/enums/service_status.dart';
+import '../../../../core/network/api_error.dart';
+import '../../../auth/domain/usecases/get_cached_user_usecase.dart';
+import '../../../socket/data/socket_service.dart';
+import '../../data/services_remote_datasource.dart';
+import '../../data/trip.dart';
+
+class TripState {
+  final Trip? trip;
+  final LatLng? driverLocation;
+
+  /// True when the signed-in user is the driver of this trip.
+  final bool isDriver;
+  final bool isUpdating;
+  final String? error;
+
+  const TripState({
+    this.trip,
+    this.driverLocation,
+    this.isDriver = false,
+    this.isUpdating = false,
+    this.error,
+  });
+
+  /// [error] is not carried over: every change clears it unless it is set again.
+  TripState copyWith({
+    Trip? trip,
+    LatLng? driverLocation,
+    bool? isDriver,
+    bool? isUpdating,
+    String? error,
+  }) =>
+      TripState(
+        trip: trip ?? this.trip,
+        driverLocation: driverLocation ?? this.driverLocation,
+        isDriver: isDriver ?? this.isDriver,
+        isUpdating: isUpdating ?? this.isUpdating,
+        error: error,
+      );
+}
+
+/// Live state of one service: loaded over HTTP, then kept current by socket events.
+class TripCubit extends Cubit<TripState> {
+  final String serviceId;
+  final ServicesRemoteDatasource datasource;
+  final GetCachedUserUseCase getCachedUser;
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
+
+  TripCubit({
+    required this.serviceId,
+    required this.datasource,
+    required this.getCachedUser,
+    required SocketService socketService,
+  }) : super(const TripState()) {
+    _subscriptions.addAll([
+      socketService.serviceUpdatedStream.listen(_onServiceEvent),
+      socketService.driverLocationStream.listen(_onDriverLocation),
+      // Events sent while offline are lost, so reload after every (re)connection.
+      socketService.connectionStateStream.where((connected) => connected).listen((_) => load()),
+    ]);
+  }
+
+  Future<void> load() async {
+    try {
+      final trip = await datasource.getById(serviceId);
+      final user = await getCachedUser();
+      if (isClosed) return;
+      final userId = user.fold((_) => null, (u) => u.id);
+      emit(state.copyWith(trip: trip, isDriver: userId != null && userId == trip.driverId));
+    } catch (e) {
+      if (!isClosed) emit(state.copyWith(error: apiErrorMessage(e)));
+    }
+  }
+
+  /// Moves the trip to its next step. Only offered to the assigned driver.
+  Future<void> advance() async {
+    final next = state.trip?.status.nextForDriver;
+    if (next == null || state.isUpdating) return;
+    emit(state.copyWith(isUpdating: true));
+    try {
+      await datasource.updateStatus(serviceId, next);
+      if (isClosed) return;
+      emit(state.copyWith(trip: state.trip!.copyWith(status: next), isUpdating: false));
+    } catch (e) {
+      if (!isClosed) emit(state.copyWith(isUpdating: false, error: apiErrorMessage(e)));
+    }
+  }
+
+  void _onServiceEvent(Map<String, dynamic> event) {
+    final trip = state.trip;
+    if (trip == null || event['serviceId'] != serviceId) return;
+    final driver = event['driver'];
+    emit(state.copyWith(
+      trip: trip.copyWith(
+        // Some events, such as driverAssigned, carry no status: keep the current one.
+        status: event['status'] == null ? null : ServiceStatus.fromString(event['status'].toString()),
+        driverId: driver is Map ? driver['driverId']?.toString() : null,
+        driver: driver is Map ? Map<String, dynamic>.from(driver) : null,
+      ),
+    ));
+  }
+
+  void _onDriverLocation(Map<String, dynamic> event) {
+    if (event['serviceId'] != serviceId) return;
+    final location = parsePoint(event['coordinates']);
+    if (location != null) emit(state.copyWith(driverLocation: location));
+  }
+
+  @override
+  Future<void> close() async {
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+    return super.close();
+  }
+}

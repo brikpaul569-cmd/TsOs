@@ -8,6 +8,9 @@ import '../../data/datasources/maps_remote_datasource.dart';
 
 class MapState extends Equatable {
   final List<Map<String, dynamic>> suggestions;
+
+  /// Field the [suggestions] belong to: pickup when true, delivery when false.
+  final bool suggestionsForOrigin;
   final Set<Polyline> polylines;
   final Set<Marker> markers;
   final LatLng? origin;
@@ -19,6 +22,7 @@ class MapState extends Equatable {
 
   const MapState({
     this.suggestions = const [],
+    this.suggestionsForOrigin = true,
     this.polylines = const {},
     this.markers = const {},
     this.origin,
@@ -31,6 +35,7 @@ class MapState extends Equatable {
 
   MapState copyWith({
     List<Map<String, dynamic>>? suggestions,
+    bool? suggestionsForOrigin,
     Set<Polyline>? polylines,
     Set<Marker>? markers,
     LatLng? origin,
@@ -42,6 +47,7 @@ class MapState extends Equatable {
   }) {
     return MapState(
       suggestions: suggestions ?? this.suggestions,
+      suggestionsForOrigin: suggestionsForOrigin ?? this.suggestionsForOrigin,
       polylines: polylines ?? this.polylines,
       markers: markers ?? this.markers,
       origin: origin ?? this.origin,
@@ -56,6 +62,7 @@ class MapState extends Equatable {
   @override
   List<Object?> get props => [
         suggestions,
+        suggestionsForOrigin,
         polylines,
         markers,
         origin,
@@ -84,7 +91,7 @@ class MapCubit extends Cubit<MapState> {
     _mapController = null;
   }
 
-  void onSearchTextChanged(String query) {
+  void onSearchTextChanged(String query, {required bool isOrigin}) {
     if (_debounce?.isActive ?? false) _debounce?.cancel();
 
     _debounce = Timer(const Duration(milliseconds: 500), () async {
@@ -94,7 +101,8 @@ class MapCubit extends Cubit<MapState> {
       }
 
       final results = await mapsDatasource.getAutocomplete(query);
-      emit(state.copyWith(suggestions: results));
+      if (isClosed) return;
+      emit(state.copyWith(suggestions: results, suggestionsForOrigin: isOrigin));
     });
   }
 
@@ -108,10 +116,11 @@ class MapCubit extends Cubit<MapState> {
     emit(state.copyWith(isLoading: true, suggestions: []));
 
     final details = await mapsDatasource.getPlaceDetails(placeId);
+    if (isClosed) return;
     if (details != null && details['location'] != null) {
       final latLng = LatLng(
-        details['location']['lat'] as double,
-        details['location']['lng'] as double,
+        (details['location']['lat'] as num).toDouble(),
+        (details['location']['lng'] as num).toDouble(),
       );
 
       final newMarkers = Set<Marker>.from(state.markers);
@@ -152,7 +161,7 @@ class MapCubit extends Cubit<MapState> {
       }
     }
 
-    emit(state.copyWith(isLoading: false));
+    if (!isClosed) emit(state.copyWith(isLoading: false));
   }
 
   Future<void> _getRoute(LatLng origin, LatLng destination) async {
@@ -162,6 +171,7 @@ class MapCubit extends Cubit<MapState> {
       destination.latitude,
       destination.longitude,
     );
+    if (isClosed) return;
 
     if (data != null && data['polyline'] != null) {
       final polylineCoordinates = _decodePolyline(data['polyline'] as String);

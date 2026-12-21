@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import '../../../../core/network/api_client.dart';
 
 /// Datasource para interactuar con las APIs de mapas vía backend NestJS.
@@ -47,7 +46,7 @@ class MapsRemoteDatasource {
         },
       );
       return Map<String, dynamic>.from(response.data);
-    } on DioException {
+    } catch (_) {
       return null;
     }
   }

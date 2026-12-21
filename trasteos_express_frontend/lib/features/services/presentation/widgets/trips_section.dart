@@ -1,0 +1,118 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import '../../../../core/config/app_theme.dart';
+import '../../../../core/di/injection_container.dart';
+import '../../../../core/utils/currency.dart';
+import '../../../socket/data/socket_service.dart';
+import '../../data/services_remote_datasource.dart';
+import '../../data/trip.dart';
+
+/// Entry point back into a running trip, plus recent ones when [showHistory].
+///
+/// Without it, closing the app mid-trip left no way to return to the tracking screen.
+class TripsSection extends StatefulWidget {
+  final bool showHistory;
+
+  const TripsSection({super.key, this.showHistory = false});
+
+  @override
+  State<TripsSection> createState() => _TripsSectionState();
+}
+
+class _TripsSectionState extends State<TripsSection> {
+  static const _historyLength = 5;
+
+  List<Trip> _trips = const [];
+  StreamSubscription<dynamic>? _updates;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _updates = sl<SocketService>().serviceUpdatedStream.listen((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _updates?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final trips = await sl<ServicesRemoteDatasource>().list();
+      if (mounted) setState(() => _trips = trips);
+    } catch (_) {
+      // Secondary information: keep whatever is on screen.
+    }
+  }
+
+  Future<void> _open(Trip trip) async {
+    await context.push('/tracking/${trip.id}');
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _trips.where((t) => t.status.isActive).toList();
+    final history = widget.showHistory
+        ? _trips.where((t) => t.status.isTerminal).take(_historyLength).toList()
+        : const <Trip>[];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final trip in active) _TripTile(trip: trip, highlighted: true, onTap: () => _open(trip)),
+        if (widget.showHistory) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text('Servicios recientes', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: AppSpacing.sm),
+          if (history.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+              child: Text(
+                'Aún no has completado ningún servicio.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          for (final trip in history) _TripTile(trip: trip, onTap: () => _open(trip)),
+        ],
+      ],
+    );
+  }
+}
+
+class _TripTile extends StatelessWidget {
+  final Trip trip;
+  final bool highlighted;
+  final VoidCallback onTap;
+
+  const _TripTile({required this.trip, required this.onTap, this.highlighted = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = highlighted ? Colors.white : AppColors.textPrimary;
+    return Card(
+      color: highlighted ? AppColors.primary : AppColors.surface,
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: onTap,
+        textColor: foreground,
+        iconColor: foreground,
+        leading: const Icon(Icons.local_shipping_outlined),
+        title: Text(
+          highlighted ? 'Viaje en curso: ${trip.status.displayLabel}' : trip.status.displayLabel,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          '${trip.destinationAddress} · ${formatCop(trip.totalPrice)}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: const Icon(Icons.chevron_right),
+      ),
+    );
+  }
+}

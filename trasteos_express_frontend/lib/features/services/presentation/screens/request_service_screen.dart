@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:dio/dio.dart';
 
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_error.dart';
+import '../../../../core/utils/currency.dart';
 
 /// Pantalla paso a paso para solicitar un trasteo.
 ///
@@ -57,6 +58,12 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   bool _isLoading = false;
   String? _errorMessage;
   Map<String, dynamic>? _quoteResult;
+
+  /// Set once the service exists, so retrying a failed search does not create it twice.
+  String? _createdServiceId;
+
+  /// Same fares as the backend, only to label the options; the quote is authoritative.
+  static const _helperFares = {'SMALL': 35000, 'MEDIUM': 45000, 'LARGE': 55000};
 
   // Cliente HTTP inyectado por GetIt
   late final ApiClient _apiClient;
@@ -113,15 +120,18 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         'city': 'Bogotá',
       });
 
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
+        _createdServiceId = null;
         _quoteResult = response.data as Map<String, dynamic>;
         _currentStep = 2;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Error al cotizar: ${_extractErrorMessage(e)}';
+        _errorMessage = 'Error al cotizar: ${apiErrorMessage(e)}';
       });
     }
   }
@@ -136,8 +146,8 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     });
 
     try {
-      // 1) POST /services → crea el documento en MongoDB
-      final createResponse = await _apiClient.dio.post('/services', data: {
+      // 1) POST /services → crea el documento; el servidor calcula el precio
+      _createdServiceId ??= (await _apiClient.dio.post('/services', data: {
         'origin': {
           'type': 'Point',
           'coordinates': [_originCoords!.longitude, _originCoords!.latitude],
@@ -149,7 +159,6 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         'originAddress': _originController.text,
         'destinationAddress': _destController.text,
         'vehicleType': _vehicleType,
-        'totalPrice': _quoteResult!['estimatedPrice'],
         'helpersCount': _helpersCount,
         'inventory': {
           'rooms': _rooms,
@@ -159,14 +168,12 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           'hasStairsOrigin': false,
           'hasStairsDestination': false,
         },
-      });
-
-      final serviceId = createResponse.data['_id'] as String;
+      })).data['_id'] as String;
+      final serviceId = _createdServiceId!;
 
       // 2) POST /services/:id/start-driver-search → búsqueda automática
       await _apiClient.dio.post('/services/$serviceId/start-driver-search');
 
-      setState(() => _isLoading = false);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -182,22 +189,14 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         context.pushReplacement('/tracking/$serviceId');
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Error al crear servicio: ${_extractErrorMessage(e)}';
+        _errorMessage = 'Error al crear servicio: ${apiErrorMessage(e)}';
       });
     }
   }
 
-  /// Extrae un mensaje legible de DioException o cualquier otra excepción.
-  // ponytail: shrink — DioException ya tiene .response?.data tipado.
-  String _extractErrorMessage(dynamic e) {
-    if (e is DioException) {
-      final msg = e.response?.data?['message'];
-      return msg is List ? msg.join(', ') : msg?.toString() ?? e.message ?? '$e';
-    }
-    return '$e';
-  }
 
   // ══════════════════════════════════════════════════════════════
   //  UI
@@ -276,7 +275,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.primary,
                               disabledBackgroundColor:
-                                  AppColors.primary.withOpacity(0.5),
+                                  AppColors.primary.withValues(alpha: 0.5),
                               padding:
                                   const EdgeInsets.symmetric(vertical: 16),
                               shape: RoundedRectangleBorder(
@@ -335,7 +334,13 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                 },
                 onStepContinue: () {
                   if (_currentStep == 0) {
-                    setState(() => _currentStep = 1);
+                    final hasRoute = _originCoords != null && _destCoords != null;
+                    setState(() {
+                      _errorMessage = hasRoute
+                          ? null
+                          : 'Vuelve al mapa y elige la recogida y la entrega de la lista de sugerencias.';
+                      if (hasRoute) _currentStep = 1;
+                    });
                   } else if (_currentStep == 1) {
                     _quoteService();
                   } else if (_currentStep == 2) {
@@ -412,18 +417,19 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           _originController,
           'Dirección de Origen',
           Icons.location_on_outlined,
-          readOnly: widget.originAddress != null,
+          readOnly: true,
         ),
         const SizedBox(height: 16),
         _buildTextField(
           _destController,
           'Dirección de Destino',
           Icons.flag_outlined,
-          readOnly: widget.destinationAddress != null,
+          readOnly: true,
         ),
         const SizedBox(height: 24),
         DropdownButtonFormField<String>(
-          value: _vehicleType,
+          isExpanded: true,
+          initialValue: _vehicleType,
           decoration: _inputDecoration(
             'Tipo de Vehículo',
             Icons.local_shipping_outlined,
@@ -433,40 +439,41 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           items: const [
             DropdownMenuItem(
               value: 'SMALL',
-              child: Text('Pequeño (Camioneta) - 1 Habit.'),
+              child: Text('Pequeño · 1 habitación'),
             ),
             DropdownMenuItem(
               value: 'MEDIUM',
-              child: Text('Mediano (Furgón) - 2 a 3 Habit.'),
+              child: Text('Mediano · 2-3 habit.'),
             ),
             DropdownMenuItem(
               value: 'LARGE',
-              child: Text('Grande (Camión) - +4 Habit.'),
+              child: Text('Grande · 4+ habit.'),
             ),
           ],
           onChanged: (v) => setState(() => _vehicleType = v!),
         ),
         const SizedBox(height: 16),
         DropdownButtonFormField<int>(
-          value: _helpersCount,
+          isExpanded: true,
+          initialValue: _helpersCount,
           decoration: _inputDecoration(
             'Ayudantes de Carga',
             Icons.people_outline,
           ),
           dropdownColor: Colors.white,
           borderRadius: BorderRadius.circular(12),
-          items: const [
-            DropdownMenuItem(
+          items: [
+            const DropdownMenuItem(
               value: 0,
-              child: Text('Ninguno (Solo conductor)'),
+              child: Text('Solo conductor'),
             ),
             DropdownMenuItem(
               value: 1,
-              child: Text('1 Ayudante (+ \$45.000)'),
+              child: Text('1 (+ ${formatCop(_helperFares[_vehicleType])})'),
             ),
             DropdownMenuItem(
               value: 2,
-              child: Text('2 Ayudantes (+ \$90.000)'),
+              child: Text('2 (+ ${formatCop(_helperFares[_vehicleType]! * 2)})'),
             ),
           ],
           onChanged: (v) => setState(() => _helpersCount = v!),
@@ -483,7 +490,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -514,7 +521,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             ),
             subtitle: const Text('Cristalería, pantallas grandes, arte.'),
             value: _hasFragile,
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             onChanged: (v) => setState(() => _hasFragile = v),
             secondary: const Icon(
               Icons.wine_bar_outlined,
@@ -563,14 +570,14 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.primary.withOpacity(0.8)],
+          colors: [AppColors.primary, AppColors.primary.withValues(alpha: 0.8)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.3),
+            color: AppColors.primary.withValues(alpha: 0.3),
             blurRadius: 15,
             offset: const Offset(0, 8),
           ),
@@ -589,7 +596,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            '\$$estimatedPrice COP',
+            '${formatCop(estimatedPrice as num)} COP',
             style: const TextStyle(
               fontSize: 40,
               fontWeight: FontWeight.w900,
@@ -601,7 +608,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.15),
+              color: Colors.white.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Column(
@@ -621,20 +628,20 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                 _summaryRow(
                   Icons.paid_outlined,
                   'Tarifa Base',
-                  '\$$baseFare',
+                  formatCop(baseFare as num),
                 ),
                 const SizedBox(height: 12),
                 _summaryRow(
                   Icons.group_outlined,
                   'Ayudantes',
-                  '$helpersCount (× \$$helperFare)',
+                  '$helpersCount (× ${formatCop(helperFare as num)})',
                 ),
                 if (peakHourSurcharge > 0) ...[
                   const SizedBox(height: 12),
                   _summaryRow(
                     Icons.trending_up_outlined,
                     'Hora Pico',
-                    '+ \$$peakHourSurcharge',
+                    '+ ${formatCop(peakHourSurcharge as num)}',
                   ),
                 ],
                 const SizedBox(height: 12),

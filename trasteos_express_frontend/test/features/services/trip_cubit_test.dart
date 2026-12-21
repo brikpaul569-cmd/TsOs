@@ -1,0 +1,149 @@
+import 'dart:async';
+import 'package:dartz/dartz.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:trasteos_express_frontend/core/enums/service_status.dart';
+import 'package:trasteos_express_frontend/core/enums/user_role.dart';
+import 'package:trasteos_express_frontend/features/auth/domain/entities/user_entity.dart';
+import 'package:trasteos_express_frontend/features/auth/domain/usecases/get_cached_user_usecase.dart';
+import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
+import 'package:trasteos_express_frontend/features/services/data/trip.dart';
+import 'package:trasteos_express_frontend/features/services/presentation/cubit/trip_cubit.dart';
+import 'package:trasteos_express_frontend/features/socket/data/socket_service.dart';
+
+class MockDatasource extends Mock implements ServicesRemoteDatasource {}
+
+class MockSocketService extends Mock implements SocketService {}
+
+class MockGetCachedUser extends Mock implements GetCachedUserUseCase {}
+
+Trip tripWith(String status) => Trip.fromJson({
+      '_id': 's1',
+      'status': status,
+      'origin': {
+        'type': 'Point',
+        'coordinates': [-74.08, 4],
+      },
+      'destination': {
+        'type': 'Point',
+        'coordinates': [-74.07, 4.7],
+      },
+      'originAddress': 'A',
+      'destinationAddress': 'B',
+      'totalPrice': 120000,
+      'driverId': 'd1',
+      'driver': {'name': 'Ana', 'phone': '300'},
+    });
+
+UserEntity userWith(String id) => UserEntity(
+      id: id,
+      name: 'n',
+      email: 'e',
+      phone: 'p',
+      role: UserRole.driver,
+      isApproved: true,
+      isActiveDriver: true,
+    );
+
+void main() {
+  late MockDatasource datasource;
+  late MockGetCachedUser getCachedUser;
+  late StreamController<Map<String, dynamic>> events;
+  late StreamController<Map<String, dynamic>> locations;
+  late StreamController<bool> connection;
+  late TripCubit cubit;
+
+  setUpAll(() => registerFallbackValue(ServiceStatus.created));
+
+  setUp(() {
+    datasource = MockDatasource();
+    getCachedUser = MockGetCachedUser();
+    final socket = MockSocketService();
+    events = StreamController.broadcast(sync: true);
+    locations = StreamController.broadcast(sync: true);
+    connection = StreamController.broadcast(sync: true);
+    when(() => socket.serviceUpdatedStream).thenAnswer((_) => events.stream);
+    when(() => socket.driverLocationStream).thenAnswer((_) => locations.stream);
+    when(() => socket.connectionStateStream).thenAnswer((_) => connection.stream);
+    when(() => datasource.getById('s1')).thenAnswer((_) async => tripWith('IN_TRANSIT'));
+    when(() => getCachedUser()).thenAnswer((_) async => Right(userWith('d1')));
+    cubit = TripCubit(
+      serviceId: 's1',
+      datasource: datasource,
+      getCachedUser: getCachedUser,
+      socketService: socket,
+    );
+  });
+
+  tearDown(() => cubit.close());
+
+  test('loads the real route, including integer coordinates', () async {
+    await cubit.load();
+    expect(cubit.state.trip!.origin, const LatLng(4, -74.08));
+    expect(cubit.state.isDriver, isTrue);
+  });
+
+  test('the client is not treated as the driver', () async {
+    when(() => getCachedUser()).thenAnswer((_) async => Right(userWith('client')));
+    await cubit.load();
+    expect(cubit.state.isDriver, isFalse);
+  });
+
+  test('an event without status keeps the current one and the driver data', () async {
+    await cubit.load();
+    events.add({'serviceId': 's1', 'event': 'driverAssigned'});
+    expect(cubit.state.trip!.status, ServiceStatus.inTransit);
+    expect(cubit.state.trip!.driver!['name'], 'Ana');
+  });
+
+  test('ignores events and positions of other services', () async {
+    await cubit.load();
+    events.add({'serviceId': 'other', 'status': 'COMPLETED'});
+    locations.add({
+      'serviceId': 'other',
+      'coordinates': [-74, 4],
+    });
+    expect(cubit.state.trip!.status, ServiceStatus.inTransit);
+    expect(cubit.state.driverLocation, isNull);
+  });
+
+  test('reloads after a reconnection', () async {
+    connection.add(true);
+    await pumpEventQueue();
+    verify(() => datasource.getById('s1')).called(1);
+    expect(cubit.state.trip, isNotNull);
+  });
+
+  test('the driver moves the trip one step', () async {
+    when(() => datasource.updateStatus('s1', any())).thenAnswer((_) async {});
+    await cubit.load();
+    await cubit.advance();
+    verify(() => datasource.updateStatus('s1', ServiceStatus.unloading)).called(1);
+    expect(cubit.state.trip!.status, ServiceStatus.unloading);
+  });
+
+  test('a rejected step keeps the status and explains why', () async {
+    final request = RequestOptions(path: '/');
+    when(() => datasource.updateStatus('s1', any())).thenThrow(DioException(
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 409, data: {'message': 'Conflicto'}),
+    ));
+    await cubit.load();
+    await cubit.advance();
+    expect(cubit.state.trip!.status, ServiceStatus.inTransit);
+    expect(cubit.state.error, 'Conflicto');
+    expect(cubit.state.isUpdating, isFalse);
+  });
+
+  test('driver steps lead from assignment to completion', () {
+    final path = <ServiceStatus>[];
+    for (ServiceStatus? s = ServiceStatus.driverAssigned; s != null; s = s.nextForDriver) {
+      path.add(s);
+      expect(s.driverActionLabel == null, s.nextForDriver == null);
+    }
+    expect(path.last, ServiceStatus.completed);
+    expect(path, hasLength(7));
+  });
+}
