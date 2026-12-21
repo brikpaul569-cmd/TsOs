@@ -1,119 +1,60 @@
-# Documentación de Endpoints - Backend Trasteos
+# Endpoints del backend
+
+Referencia breve de los contratos actuales. El detalle de cada campo está en Swagger (`/api-docs`), disponible solo cuando `NODE_ENV` no es `production`.
+
+Salvo que se indique lo contrario, todos requieren `Authorization: Bearer <token>`. Las coordenadas son GeoJSON: `[longitud, latitud]`.
+
+## Sistema
+
+| Endpoint | Acceso | Descripción |
+|---|---|---|
+| `GET /health` | Público | Estado del servicio y de la base de datos |
 
 ## Autenticación
 
-### POST /auth/register
-Registrar usuario cliente.
-- Body:
-  - `name` (string)
-  - `email` (string)
-  - `password` (string)
-  - `phone` (string)
-  - `role` (opcional, `USER`)
-- Response: 201 con mensaje de éxito.
+Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 
-### POST /auth/register-driver
-Registrar conductor.
-- Body:
-  - `name` (string)
-  - `email` (string)
-  - `password` (string)
-  - `phone` (string)
-  - `vehicle` (object): `plate`, `brand`, `model`
-  - `vehicleType` (opcional): `MOTO`, `CAMIONETA`, `FURGON`, `CAMION`
-  - `vehicleColor` (opcional)
-  - `cargoCapacity` (opcional)
-- Response: `AuthResponse` con `accessToken`, `userId` y `user`.
-
-### POST /auth/login
-Login de usuario o conductor.
-- Body:
-  - `email` (string)
-  - `password` (string)
-- Response: `AuthResponse`.
-
----
+| Endpoint | Acceso | Descripción |
+|---|---|---|
+| `POST /auth/register` | Público | `name`, `email`, `password`, `phone`. 409 si el correo ya existe |
+| `POST /auth/register-driver` | Público | Lo anterior más `vehicle` (`plate`, `brand`, `model`), `vehicleType`, `vehicleColor`, `cargoCapacity`. Queda pendiente de aprobación |
+| `POST /auth/login` | Público | Devuelve `accessToken` y `user` |
+| `GET /auth/me` | Sesión | Datos contenidos en el token |
 
 ## Servicios
 
-### POST /services
-Crear un nuevo servicio.
-- Body:
-  - `origin` (GeoJSON Point)
-  - `destination` (GeoJSON Point)
-  - `originAddress` (string)
-  - `destinationAddress` (string)
-  - `vehicleType` (enum ServiceType)
-  - `totalPrice` (number)
-  - `furnitureImages` (opcional, array de strings)
-  - `userId` (string)
-- Response: servicio creado.
+| Endpoint | Acceso | Descripción |
+|---|---|---|
+| `POST /services/quote` | Sesión | Cotiza la ruta, el vehículo y los ayudantes |
+| `POST /services` | Sesión | Crea el servicio. **El precio lo calcula el servidor**; cualquier `totalPrice` enviado se ignora |
+| `GET /services` | Sesión | Cliente: los suyos. Conductor: los asignados. Admin: todos |
+| `GET /services/:id` | Participantes y admin | Servicio más el resumen `driver` (nombre, teléfono, vehículo) |
+| `POST /services/:id/start-driver-search` | Dueño | Inicia la búsqueda por radios. Repetirla no abre una segunda |
+| `POST /services/:id/driver-response` | Conductor con oferta | `accept` (boolean). Solo un conductor puede ganar el servicio |
+| `PATCH /services/:id/status` | Conductor asignado | Avanza el viaje. 409 si el estado cambió entretanto |
+| `POST /services/:id/assign-driver` | Admin | Asigna un conductor manualmente; el conductor debe confirmar |
+| `POST /services/search-drivers` | Sesión | Conductores cercanos. `maxDistanceMeters` entre 1 y 50000 |
+| `POST /services/driver/location` | Conductor | Publica su posición. **Caduca a los 5 minutos**: hay que reenviarla aunque no se mueva |
 
-### POST /services/quote
-Cotizar un servicio.
-- Body:
-  - `origin` (GeoJSON Point)
-  - `destination` (GeoJSON Point)
-  - `vehicleType` (enum ServiceType)
-- Response:
-  - `distanceInKm`
-  - `estimatedPrice`
-  - `currency`
+Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOADING → IN_TRANSIT → UNLOADING → COMPLETED`.
 
-### POST /services/search-drivers
-Buscar conductores cercanos.
-- Body:
-  - `origin` (GeoJSON Point)
-  - `vehicleType` (opcional)
-  - `maxDistanceMeters` (opcional)
-- Response: lista de conductores filtrados por tipo de vehículo.
+## Conductores
 
-### POST /services/:id/assign-driver
-Asignar conductor a un servicio.
-- Body:
-  - `driverId` (string)
-- Response: servicio actualizado.
+| Endpoint | Acceso | Descripción |
+|---|---|---|
+| `PATCH /drivers/me/availability` | Conductor | 403 si no está aprobado; 409 si tiene un viaje activo |
+| `GET /drivers/pending` | Admin | Conductores por aprobar |
+| `PATCH /drivers/:id/approval` | Admin | Aprueba o revoca. Revocar lo retira de la búsqueda |
 
-### PATCH /services/:id/status
-Actualizar estado del servicio.
-- Body:
-  - `status` (enum ServiceStatus avanzado)
-  - `driverId` (opcional, para `DRIVER_ASSIGNED`)
-- Response: servicio con nuevo estado.
+El primer administrador se crea en el servidor, desde `AppTsOs/apps/backend`:
 
-### POST /services/:id/driver-response
-Respuesta del conductor a la oferta.
-- Body:
-  - `accept` (boolean)
-- Response: servicio actualizado según aceptación.
-
-### POST /services/driver/location
-Actualizar ubicación del conductor.
-- Body:
-  - `origin` (GeoJSON Point)
-  - `serviceId` (opcional)
-- Response: servicio con la ubicación actualizada.
-
----
+```bash
+ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='<12 o más caracteres>' npm run create-admin
+```
 
 ## WebSocket
 
-### `ServicesGateway`
-Eventos emitidos por servicio:
-- `serviceUpdated`
-- `service:created`
-- `driverAssigned`
-- `driverAccepted`
-- `driverArrived`
-- `loadingStarted`
-- `inTransit`
-- `unloadingStarted`
-- `serviceCompleted`
-- `driverLocation`
+La conexión exige el JWT en `auth.token`. El cliente se une con `joinService` (solo participantes) o `joinDriver` (solo el propio conductor) y debe volver a unirse tras cada reconexión.
 
----
-
-## Observaciones
-
-- La documentación oficial está disponible en Swagger en `/api-docs`.
-- Este documento se genera como referencia de los contratos actuales sin cambiar ninguna API existente.
+- Sala del servicio: `serviceUpdated`, `driverAssigned`, `driverAccepted`, `driverArrived`, `loadingStarted`, `inTransit`, `unloadingStarted`, `serviceCompleted`, `driverLocation` (incluye `serviceId`), `service:batchExpanded`, `service:noDriversAvailable`, `service:canceledByTimeout`.
+- Sala del conductor: `driver:offerReceived`, `driver:offerExpired`, `driver:offerTaken`, `driver:availabilityChanged`.

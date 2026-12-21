@@ -1,6 +1,6 @@
 # Estado General del Proyecto — Trasteos Express
 
-> Última actualización: Sprint 9 — Ponytail Hardening aplicado.
+> Última actualización: 2026-12-21, estabilización del MVP (rama `fix/stabilize-mvp-core`).
 
 ---
 
@@ -52,8 +52,8 @@ La solución está dividida en tres partes:
 #### Pendiente de implementar en backend
 
 - [ ] Caché de cotizaciones por par origen-destino-vehículo (reduce llamadas a Directions API).
-- [ ] Endpoint `/health` para warm-up en Render.
-- [ ] Tests unitarios: cotización, hora pico, transiciones de estado, concurrencia de aceptación.
+- [ ] Cola persistente para la búsqueda de conductores: hoy vive en memoria y solo admite una instancia.
+- [ ] Cancelación por parte del cliente.
 - [ ] Panel administrativo web (en STOP — ver ADR-2).
 
 ---
@@ -85,16 +85,19 @@ La solución está dividida en tres partes:
 | Polilínea de ruta desde backend (cuando API key activa) | ✅ Preparado |
 | Cámara del mapa se ajusta a `LatLngBounds` | ✅ Completo |
 | `go_router` con rutas: `/login`, `/register`, `/home`, `/tracking/:id`, `/request-service`, `/driver-offer` | ✅ Completo |
-| GetIt + injectable DI | ✅ Completo |
+| GetIt DI | ✅ Completo |
+| Ubicación del conductor cada 15 s mientras está disponible | ✅ Completo |
+| El conductor avanza el viaje desde el seguimiento | ✅ Completo |
+| Retomar un viaje activo tras cerrar la app | ✅ Completo |
+| URL del backend por compilación (`--dart-define=API_BASE_URL=...`) | ✅ Completo |
 
 #### Pendiente de implementar en frontend
 
-- [ ] Conectar `SocketCubit` para redirigir automáticamente al conductor a `DriverOfferScreen` al recibir `driver:offerReceived`.
 - [ ] UI de búsqueda por lotes: mostrar "Buscando en radio de 3km", "Expandiendo búsqueda…" según eventos `service:batchExpanded`.
 - [ ] `largeItems` en formulario de inventario (actualmente hardcoded `[]`).
 - [ ] Evidencia fotográfica durante ejecución (LOADING, UNLOADING, DAMAGE, DISPUTE).
-- [ ] Activación de disponibilidad del conductor (botón funcional, no "próximamente").
-- [ ] Publicación de ubicación del conductor con throttling.
+- [ ] Ubicación del conductor en segundo plano (hoy solo con la app abierta).
+- [ ] Escaleras en el formulario de inventario (actualmente `false` fijo).
 - [ ] Calificación al finalizar servicio.
 - [ ] Notificaciones push FCM.
 
@@ -130,7 +133,7 @@ Interfaces WebSocket (`SocketServerToClientEvents`, `SocketClientToServerEvents`
 | `MapsRemoteDatasource` en Flutter | ✅ Implementado |
 | `MapCubit` con debounce, marcadores, polilínea, bounds | ✅ Implementado |
 | SDK `google_maps_flutter` en `pubspec.yaml` | ✅ Instalado |
-| `geolocator` + `permission_handler` en `pubspec.yaml` | ✅ Instalado |
+| `geolocator` en `pubspec.yaml` | ✅ Instalado |
 | **API key activa en GCP** | ⏳ Pendiente — requiere activar Billing en GCP |
 | Render del mapa en app | ⚠️ Plano hasta activar Billing |
 
@@ -159,7 +162,7 @@ No se necesita cambiar código. Solo agregar `GOOGLE_MAPS_API_KEY=<tu-key>` al `
 
 ### Seguridad de la API key
 
-- La key **nunca va en el bundle Flutter**. Está solo en el backend.
+- La key del backend no va en la app. La del Maps SDK **sí viaja en la APK** (`AndroidManifest.xml`) y está en git: debe ser otra key, restringida en GCP por paquete y huella SHA-1.
 - Todas las llamadas a Google se hacen server-side con `URLSearchParams` (la key no aparece en logs de request-line).
 - Configurar alertas de presupuesto en GCP: $5 USD dispara email antes de incurrir en cobros reales.
 
@@ -179,27 +182,22 @@ No se necesita cambiar código. Solo agregar `GOOGLE_MAPS_API_KEY=<tu-key>` al `
 | 8 | Cotización dinámica COP, hora pico, inventario estructurado, evidencia, ayudantes | ✅ |
 | 9 (Ponytail) | Cron reconciliación, timezone fix, maps safety, driver offer conectado, socket reconnect, error handling | ✅ |
 
-## Sprint actual — Sprint 10
+## Siguiente paso
 
-**Objetivo:** Conectar el flujo completo conductor en tiempo real y preparar demo.
-
-Prioridades:
-1. Redirigir automáticamente al conductor a `DriverOfferScreen` al recibir `driver:offerReceived` por WebSocket.
-2. UI de búsqueda por lotes en el lado del cliente (eventos `service:batchExpanded`).
-3. Activación de disponibilidad del conductor (botón funcional).
-4. Publicación de ubicación del conductor con throttling.
-5. Endpoint `/health` para warm-up de Render.
-6. Activar Billing en GCP para desbloquear Google Maps.
+1. Rotar la contraseña de MongoDB y restringir las keys de Google Maps (estuvieron en git).
+2. Activar Billing en GCP: sin autocompletado el cliente no puede elegir direcciones ni pedir un servicio.
+3. Probar el flujo completo con dos teléfonos.
+4. Cancelación del cliente, notificaciones push y firma de release.
 
 ---
 
 ## Pendientes globales
 
-### Tests (ninguno implementado aún)
-- Tests unitarios: cotización, hora pico, `helpersCount`, transiciones de estado.
-- Tests de concurrencia: aceptación simultánea de N conductores.
-- Tests de integración: búsqueda geoespacial, WebSocket, cron de reconciliación.
-- Tests Flutter: parseo de estados, UI de excepciones.
+### Tests
+
+- Backend: `npm test` (unitarias) y `npm run test:e2e` (API completa con MongoDB en memoria).
+- App: `flutter test`.
+- Falta: prueba en dispositivos reales e integración continua.
 
 ### Panel administrativo (EN STOP)
 Web SPA separada (Vercel/Netlify) consumiendo la API con rol `ADMIN`. No iniciar hasta que el flujo cliente-conductor esté validado en demo.
@@ -209,7 +207,6 @@ Web SPA separada (Vercel/Netlify) consumiendo la API con rol `ADMIN`. No iniciar
 ## Observaciones técnicas vigentes
 
 - El cron de reconciliación corre cada 10s y también en `onModuleInit`. Render puede dormir el proceso, pero al despertar los servicios colgados se cierran en el primer ciclo del cron.
-- La API key de Google nunca va en el cliente ni en query strings. Toda la integración es server-side.
+- Las llamadas a Places y Directions se hacen solo desde el servidor.
 - `driver_locations` con TTL de 300s garantiza que no se asignen conductores con ubicación stale. La colección es la fuente de verdad geoespacial, no `users.lastLocation`.
 - `largeItems` está modelado en backend y schema, pero el formulario Flutter todavía lo hardcodea como `[]`. Es YAGNI temporal — conectar cuando el producto valide que los usuarios necesitan ese nivel de detalle.
-- Los warnings de `withOpacity` deprecated en Flutter son del SDK 3.7 y no afectan funcionalidad. Migrar a `.withValues()` en un sprint de pulido.
