@@ -26,14 +26,14 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | Endpoint | Acceso | Descripción |
 |---|---|---|
 | `POST /services/quote` | Sesión | Cotiza la ruta, el vehículo y los ayudantes |
-| `POST /services` | Sesión | Crea el servicio. **El precio lo calcula el servidor**; cualquier `totalPrice` enviado se ignora |
+| `POST /services` | Cliente | Crea el servicio. **El precio lo calcula el servidor**; cualquier `totalPrice` enviado se ignora |
 | `GET /services` | Sesión | Cliente: los suyos. Conductor: los asignados. Admin: todos |
 | `GET /services/:id` | Participantes y admin | Servicio más el resumen `driver` (nombre, teléfono, vehículo) |
-| `POST /services/:id/start-driver-search` | Dueño | Inicia la búsqueda por radios. Repetirla no abre una segunda |
+| `POST /services/:id/start-driver-search` | Dueño y admin | Inicia la búsqueda por radios. Repetirla no abre una segunda |
 | `POST /services/:id/driver-response` | Conductor con oferta | `accept` (boolean). Solo un conductor puede ganar el servicio |
-| `PATCH /services/:id/status` | Conductor asignado | Avanza el viaje. 409 si el estado cambió entretanto |
+| `PATCH /services/:id/status` | Conductor asignado y admin | Avanza el viaje. 409 si el estado cambió entretanto |
 | `POST /services/:id/assign-driver` | Admin | Asigna un conductor manualmente; el conductor debe confirmar |
-| `POST /services/search-drivers` | Sesión | Conductores cercanos. `maxDistanceMeters` entre 1 y 50000 |
+| `POST /services/search-drivers` | Cliente | Conductores cercanos. `maxDistanceMeters` entre 1 y 50000 |
 | `POST /services/driver/location` | Conductor | Publica su posición. **Caduca a los 5 minutos**: hay que reenviarla aunque no se mueva |
 
 Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOADING → IN_TRANSIT → UNLOADING → COMPLETED`.
