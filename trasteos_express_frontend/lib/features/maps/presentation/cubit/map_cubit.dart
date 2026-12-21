@@ -106,17 +106,19 @@ class MapCubit extends Cubit<MapState> {
     });
   }
 
-  Future<void> selectSuggestion(
+  /// Returns false if the place could not be resolved, leaving the previous choice in place.
+  Future<bool> selectSuggestion(
     Map<String, dynamic> suggestion, {
     bool isOrigin = true,
   }) async {
     final placeId = suggestion['placeId'];
-    if (placeId == null) return;
+    if (placeId == null) return false;
 
     emit(state.copyWith(isLoading: true, suggestions: []));
 
     final details = await mapsDatasource.getPlaceDetails(placeId);
-    if (isClosed) return;
+    if (isClosed) return true;
+    final found = details != null && details['location'] != null;
     if (details != null && details['location'] != null) {
       final latLng = LatLng(
         (details['location']['lat'] as num).toDouble(),
@@ -162,6 +164,7 @@ class MapCubit extends Cubit<MapState> {
     }
 
     if (!isClosed) emit(state.copyWith(isLoading: false));
+    return found;
   }
 
   Future<void> _getRoute(LatLng origin, LatLng destination) async {

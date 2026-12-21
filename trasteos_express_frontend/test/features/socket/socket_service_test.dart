@@ -12,6 +12,10 @@ class FakeSocket extends Fake implements io.Socket {
   @override
   bool connected = false;
 
+  /// False once the server closes or rejects the connection.
+  @override
+  bool active = true;
+
   @override
   Function() on(String event, dynamic Function(dynamic) handler) {
     handlers[event] = handler;
@@ -96,8 +100,31 @@ void main() {
     expect(sockets.last.emitted, isEmpty);
   });
 
-  test('does not connect without a session', () async {
+  test('replaces a connection closed by the server and joins its rooms', () async {
+    await service.connect();
+    sockets.single.goOnline();
+    service.joinService('s1');
+    sockets.single
+      ..active = false
+      ..goOffline();
+
+    await service.connect();
+    sockets.last.goOnline();
+    expect(sockets, hasLength(2));
+    expect(sockets.first.disposed, isTrue);
+    expect(sockets.last.emitted, [('joinService', 's1')]);
+  });
+
+  test('logout cancels a connection still being opened', () async {
+    final connecting = service.connect();
+    service.disconnect();
+    await connecting;
+    expect(sockets, isEmpty);
+  });
+
+  test('does not connect without a session, and says so', () async {
     FlutterSecureStorage.setMockInitialValues({});
+    expectLater(service.connectionStateStream, emits(false));
     await service.connect();
     expect(sockets, isEmpty);
   });

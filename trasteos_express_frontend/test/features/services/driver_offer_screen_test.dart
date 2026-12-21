@@ -1,8 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:trasteos_express_frontend/core/di/injection_container.dart';
 import 'package:trasteos_express_frontend/features/services/presentation/screens/driver_offer_screen.dart';
+import 'package:trasteos_express_frontend/features/socket/data/socket_service.dart';
+
+class MockSocketService extends Mock implements SocketService {}
 
 void main() {
   setUpAll(() async {
@@ -31,6 +37,37 @@ void main() {
     expect(find.text('ACEPTAR').hitTestable(), findsOneWidget);
     expect(find.text('RECHAZAR').hitTestable(), findsOneWidget);
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('leaves only once when two closing events arrive', (tester) async {
+    final offers = StreamController<Map<String, dynamic>>.broadcast(sync: true);
+    addTearDown(offers.close);
+    final socket = MockSocketService();
+    when(() => socket.driverOfferStream).thenAnswer((_) => offers.stream);
+    sl.allowReassignment = true;
+    sl.registerSingleton<SocketService>(socket);
+
+    GoRoute page(String path, Widget child, [List<GoRoute> routes = const []]) =>
+        GoRoute(path: path, builder: (_, _) => Scaffold(body: child), routes: routes);
+    final router = GoRouter(
+      initialLocation: '/home/offer',
+      routes: [
+        page('/', const Text('root'), [
+          page('home', const Text('home'), [
+            page('offer', const DriverOfferScreen(offerData: {'serviceId': 's1'})),
+          ]),
+        ]),
+      ],
+    );
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pump(const Duration(seconds: 1));
+
+    offers.add({'serviceId': 's1', 'event': 'driver:offerTaken'});
+    offers.add({'serviceId': 's1', 'event': 'driver:offerExpired'});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('home').hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

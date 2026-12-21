@@ -49,6 +49,10 @@ class TripCubit extends Cubit<TripState> {
   final GetCachedUserUseCase getCachedUser;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
 
+  /// Count loads and events, to discard responses older than what is on screen.
+  int _loads = 0;
+  int _events = 0;
+
   TripCubit({
     required this.serviceId,
     required this.datasource,
@@ -63,15 +67,26 @@ class TripCubit extends Cubit<TripState> {
     ]);
   }
 
-  Future<void> load() async {
+  Future<void> load({String? error}) async {
+    final request = ++_loads;
+    final events = _events;
     try {
       final trip = await datasource.getById(serviceId);
       final user = await getCachedUser();
-      if (isClosed) return;
+      // A newer load owns the result.
+      if (isClosed || request != _loads) return;
+      // An event arrived meanwhile and this snapshot may predate it.
+      if (events != _events) return load(error: error);
       final userId = user.fold((_) => null, (u) => u.id);
-      emit(state.copyWith(trip: trip, isDriver: userId != null && userId == trip.driverId));
+      emit(state.copyWith(
+        trip: trip,
+        isDriver: userId != null && userId == trip.driverId,
+        isUpdating: false,
+        error: error,
+      ));
     } catch (e) {
-      if (!isClosed) emit(state.copyWith(error: apiErrorMessage(e)));
+      if (isClosed || request != _loads) return;
+      emit(state.copyWith(isUpdating: false, error: error ?? apiErrorMessage(e)));
     }
   }
 
@@ -83,15 +98,19 @@ class TripCubit extends Cubit<TripState> {
     try {
       await datasource.updateStatus(serviceId, next);
       if (isClosed) return;
+      _events++;
       emit(state.copyWith(trip: state.trip!.copyWith(status: next), isUpdating: false));
     } catch (e) {
-      if (!isClosed) emit(state.copyWith(isUpdating: false, error: apiErrorMessage(e)));
+      // The server may have applied it before the failure: show the real status.
+      if (!isClosed) await load(error: apiErrorMessage(e));
     }
   }
 
   void _onServiceEvent(Map<String, dynamic> event) {
     final trip = state.trip;
-    if (trip == null || event['serviceId'] != serviceId) return;
+    if (event['serviceId'] != serviceId) return;
+    _events++;
+    if (trip == null) return;
     final driver = event['driver'];
     emit(state.copyWith(
       trip: trip.copyWith(

@@ -33,6 +33,9 @@ class SocketService {
   final SocketFactory _createSocket;
   io.Socket? _socket;
 
+  /// Changes on every [disconnect], so a [connect] still in progress knows it is obsolete.
+  int _session = 0;
+
   final Set<String> _serviceRooms = {};
   String? _driverRoom;
 
@@ -54,10 +57,17 @@ class SocketService {
 
   /// Opens the connection if there is none. Safe to call repeatedly.
   Future<void> connect() async {
-    if (_socket != null) return;
+    // Inactive means the server closed or rejected it: the library will not retry on its own.
+    if (_socket?.active ?? false) return;
+    final session = _session;
     final token = await _storage.read(key: AppConstants.jwtStorageKey);
-    // Checked again: another caller may have connected during the await.
-    if (token == null || _socket != null) return;
+    // Checked again: another caller may have connected, or the user logged out, during the await.
+    if (session != _session || (_socket?.active ?? false)) return;
+    if (token == null) {
+      _connectionStateController.add(false);
+      return;
+    }
+    _socket?.dispose();
 
     final socket = _socket = _createSocket(
       AppConstants.socketUrl,
@@ -121,6 +131,7 @@ class SocketService {
 
   /// Closes the connection and forgets its rooms. Must run on logout.
   void disconnect() {
+    _session++;
     _serviceRooms.clear();
     _driverRoom = null;
     _socket?.dispose();

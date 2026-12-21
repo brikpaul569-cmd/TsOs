@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:go_router/go_router.dart';
 
@@ -17,7 +18,11 @@ import '../../features/services/presentation/screens/driver_offer_screen.dart';
 /// - `/home`  → pantalla principal post-login
 /// - `/tracking/:serviceId` → mapa de seguimiento en vivo
 abstract final class AppRouter {
+  /// Lets a screen refresh when the user comes back to it.
+  static final routeObserver = RouteObserver<ModalRoute<void>>();
+
   static final GoRouter router = GoRouter(
+    observers: [routeObserver],
     initialLocation: '/login',
     debugLogDiagnostics: kDebugMode,
     routes: [

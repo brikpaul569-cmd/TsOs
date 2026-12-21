@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/config/app_router.dart';
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/utils/currency.dart';
@@ -20,10 +21,12 @@ class TripsSection extends StatefulWidget {
   State<TripsSection> createState() => _TripsSectionState();
 }
 
-class _TripsSectionState extends State<TripsSection> {
+class _TripsSectionState extends State<TripsSection> with RouteAware {
   static const _historyLength = 5;
 
-  List<Trip> _trips = const [];
+  /// Null until the first successful load.
+  List<Trip>? _trips;
+  bool _failed = false;
   StreamSubscription<dynamic>? _updates;
 
   @override
@@ -34,7 +37,19 @@ class _TripsSectionState extends State<TripsSection> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) AppRouter.routeObserver.subscribe(this, route);
+  }
+
+  /// Back from another screen, where a trip may have started or ended.
+  @override
+  void didPopNext() => _load();
+
+  @override
   void dispose() {
+    AppRouter.routeObserver.unsubscribe(this);
     _updates?.cancel();
     super.dispose();
   }
@@ -42,22 +57,37 @@ class _TripsSectionState extends State<TripsSection> {
   Future<void> _load() async {
     try {
       final trips = await sl<ServicesRemoteDatasource>().list();
-      if (mounted) setState(() => _trips = trips);
+      if (mounted) {
+        setState(() {
+          _trips = trips;
+          _failed = false;
+        });
+      }
     } catch (_) {
-      // Secondary information: keep whatever is on screen.
+      // Keeps whatever is on screen.
+      if (mounted) setState(() => _failed = true);
     }
   }
 
-  Future<void> _open(Trip trip) async {
-    await context.push('/tracking/${trip.id}');
-    await _load();
-  }
+  void _open(Trip trip) => context.push('/tracking/${trip.id}');
 
   @override
   Widget build(BuildContext context) {
-    final active = _trips.where((t) => t.status.isActive).toList();
+    final trips = _trips;
+    if (trips == null) {
+      if (!_failed) return const SizedBox.shrink();
+      return Card(
+        child: ListTile(
+          leading: const Icon(Icons.wifi_off),
+          title: const Text('No pudimos cargar tus viajes'),
+          trailing: TextButton(onPressed: _load, child: const Text('Reintentar')),
+        ),
+      );
+    }
+
+    final active = trips.where((t) => t.status.isActive).toList();
     final history = widget.showHistory
-        ? _trips.where((t) => t.status.isTerminal).take(_historyLength).toList()
+        ? trips.where((t) => t.status.isTerminal).take(_historyLength).toList()
         : const <Trip>[];
 
     return Column(

@@ -73,6 +73,22 @@ void main() {
     publisher.stop();
   });
 
+  testWidgets('warns after a minute without a position and clears on success', (tester) async {
+    when(send).thenThrow(Exception('offline'));
+    publisher.start();
+    await tester.pump();
+    expect(publisher.isFailing.value, isFalse);
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(DriverLocationPublisher.interval);
+    }
+    expect(publisher.isFailing.value, isTrue);
+
+    when(send).thenAnswer((_) async {});
+    await tester.pump(DriverLocationPublisher.interval);
+    expect(publisher.isFailing.value, isFalse);
+    publisher.stop();
+  });
+
   test('explains a missing permission', () async {
     expect(await publisher.ensurePermission(), isNull);
     geolocator.permission = LocationPermission.denied;

@@ -24,6 +24,9 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
   Timer? _timer;
   StreamSubscription<dynamic>? _offerEvents;
   bool _responding = false;
+
+  /// Set before leaving: events keep arriving during the exit animation and would pop twice.
+  bool _closed = false;
   late final ApiClient _apiClient;
 
   @override
@@ -70,18 +73,24 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
       // Llama al endpoint atómico de aceptación — solo el primero en llegar gana.
       await _apiClient.dio.post('/services/$serviceId/driver-response', data: {'accept': true});
       if (mounted) {
+        _closed = true;
         context.pushReplacement('/tracking/$serviceId');
       }
     } on DioException catch (e) {
       // 400 = oferta ya tomada por otro conductor
       _showError(apiErrorMessage(e, fallback: 'Oferta no disponible'));
-      if (mounted) context.pop();
+      if (mounted) {
+        _closed = true;
+        context.pop();
+      }
     } finally {
       if (mounted) setState(() => _responding = false);
     }
   }
 
   Future<void> _rejectOffer({bool expired = false}) async {
+    if (_closed) return;
+    _closed = true;
     _timer?.cancel();
     final serviceId = widget.offerData['serviceId'] as String?;
     if (serviceId != null && !expired) {

@@ -468,7 +468,14 @@ class _DriverInfoRow extends StatelessWidget {
               child: IconButton(
                 icon: const Icon(Icons.call_outlined,
                     color: AppColors.success, size: 20),
-                onPressed: () => launchUrl(Uri(scheme: 'tel', path: phone)),
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final opened = await launchUrl(Uri(scheme: 'tel', path: phone))
+                      .catchError((Object _) => false);
+                  if (!opened) {
+                    messenger.showSnackBar(SnackBar(content: Text('Llama al $phone')));
+                  }
+                },
                 tooltip: 'Llamar al conductor',
               ),
             ),

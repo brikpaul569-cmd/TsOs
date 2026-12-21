@@ -168,7 +168,11 @@ class _ClientHomeScaffold extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 // The keyboard leaves no room for both.
-                if (MediaQuery.viewInsetsOf(context).bottom == 0) const TripsSection(),
+                if (MediaQuery.viewInsetsOf(context).bottom == 0)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 170),
+                    child: const SingleChildScrollView(child: TripsSection()),
+                  ),
                 _ClientFloatingCard(user: user),
               ],
             ),
@@ -380,6 +384,9 @@ class _DriverContentState extends State<_DriverContent> {
   Future<void> _startPublishing() async {
     final problem = await _location.ensurePermission();
     if (!mounted) return;
+    // They may have gone offline while the permission dialog was open.
+    final auth = context.read<AuthCubit>().state;
+    if (auth is! Authenticated || auth.user.available != true) return;
     if (problem == null) {
       _location.start();
     } else {
@@ -451,6 +458,19 @@ class _DriverContentState extends State<_DriverContent> {
           isActive: isActive,
           isLoading: _isUpdatingAvailability,
           onChanged: _toggleAvailability,
+        ),
+
+        ValueListenableBuilder<bool>(
+          valueListenable: _location.isFailing,
+          builder: (_, failing, _) => failing
+              ? const Card(
+                  child: ListTile(
+                    leading: Icon(Icons.location_off, color: AppColors.error),
+                    title: Text('No estamos recibiendo tu ubicación'),
+                    subtitle: Text('Revisa el GPS y tu conexión para seguir recibiendo solicitudes.'),
+                  ),
+                )
+              : const SizedBox.shrink(),
         ),
 
         const SizedBox(height: AppSpacing.sm),

@@ -40,5 +40,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(TextField, 'Calle 100, Bogotá'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // A place that cannot be resolved must not look selected.
+    when(() => datasource.getAutocomplete(any())).thenAnswer((_) async => [
+          {'placeId': 'x', 'mainText': 'Perdida', 'description': 'Perdida, Bogotá'},
+        ]);
+    when(() => datasource.getPlaceDetails('x')).thenAnswer((_) async => null);
+    await tester.enterText(find.byType(TextField).last, 'Perd');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Calle 100, Bogotá'), findsOneWidget);
+    expect(find.textContaining('No pudimos ubicar'), findsOneWidget);
   });
 }

@@ -66,8 +66,8 @@ class ApiClient {
     DioException err,
     ErrorInterceptorHandler handler,
   ) async {
-    // Un 401 en /auth/* son credenciales incorrectas, no una sesión vencida.
-    if (err.response?.statusCode == 401 && !err.requestOptions.path.startsWith('/auth/')) {
+    // Un 401 al iniciar sesión son credenciales incorrectas, no una sesión vencida.
+    if (err.response?.statusCode == 401 && err.requestOptions.path != '/auth/login') {
       await _storage.delete(key: AppConstants.jwtStorageKey);
       await _storage.delete(key: AppConstants.userStorageKey);
       onSessionExpired?.call();

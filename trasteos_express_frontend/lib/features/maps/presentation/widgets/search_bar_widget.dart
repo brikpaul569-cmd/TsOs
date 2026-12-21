@@ -23,11 +23,22 @@ class _MapSearchBarState extends State<MapSearchBar> {
     super.dispose();
   }
 
-  void _select(Map<String, dynamic> item) {
+  Future<void> _select(Map<String, dynamic> item) async {
     _controller.text = item['description']?.toString() ?? item['mainText']?.toString() ?? '';
     FocusScope.of(context).unfocus();
-    context.read<MapCubit>().selectSuggestion(item, isOrigin: widget.isOrigin);
-    widget.onSelected?.call(item);
+    final cubit = context.read<MapCubit>();
+    final found = await cubit.selectSuggestion(item, isOrigin: widget.isOrigin);
+    if (!mounted) return;
+    if (found) {
+      widget.onSelected?.call(item);
+      return;
+    }
+    // Show what is really selected, never an address without coordinates.
+    final state = cubit.state;
+    _controller.text = (widget.isOrigin ? state.originAddress : state.destinationAddress) ?? '';
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('No pudimos ubicar esa dirección. Intenta de nuevo.')),
+    );
   }
 
   @override

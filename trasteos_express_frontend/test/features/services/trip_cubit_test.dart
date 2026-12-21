@@ -137,6 +137,28 @@ void main() {
     expect(cubit.state.isUpdating, isFalse);
   });
 
+  test('a slow response does not undo a newer event', () async {
+    await cubit.load();
+    final stale = Completer<Trip>();
+    final answers = [stale.future, Future.value(tripWith('UNLOADING'))];
+    when(() => datasource.getById('s1')).thenAnswer((_) => answers.removeAt(0));
+    final loading = cubit.load();
+    events.add({'serviceId': 's1', 'status': 'UNLOADING'});
+    stale.complete(tripWith('IN_TRANSIT'));
+    await loading;
+    expect(cubit.state.trip!.status, ServiceStatus.unloading);
+  });
+
+  test('shows the real status when the answer to a step is lost', () async {
+    await cubit.load();
+    when(() => datasource.updateStatus('s1', any())).thenThrow(Exception('timeout'));
+    when(() => datasource.getById('s1')).thenAnswer((_) async => tripWith('UNLOADING'));
+    await cubit.advance();
+    expect(cubit.state.trip!.status, ServiceStatus.unloading);
+    expect(cubit.state.isUpdating, isFalse);
+    expect(cubit.state.error, isNotNull);
+  });
+
   test('driver steps lead from assignment to completion', () {
     final path = <ServiceStatus>[];
     for (ServiceStatus? s = ServiceStatus.driverAssigned; s != null; s = s.nextForDriver) {
