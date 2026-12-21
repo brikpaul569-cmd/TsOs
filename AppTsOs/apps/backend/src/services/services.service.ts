@@ -588,6 +588,7 @@ export class ServicesService implements OnModuleInit {
 
     if (targetServiceId) {
       this.servicesGateway.broadcastDriverLocation(targetServiceId, {
+        serviceId: targetServiceId,
         driverId: userId,
         coordinates,
         timestamp: Date.now(),
