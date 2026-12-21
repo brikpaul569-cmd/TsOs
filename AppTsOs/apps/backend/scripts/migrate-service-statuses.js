@@ -25,7 +25,7 @@ const statusMap = {
 
 async function run() {
   await mongoose.connect(MONGODB_URI, { useNewUrlParser: true, useUnifiedTopology: true });
-  console.log('[Migration] Connected to', MONGODB_URI);
+  console.log('[Migration] Connected');
 
   const legacyStatuses = Object.keys(statusMap);
   const services = await Service.find({ status: { $in: legacyStatuses } }).lean();

@@ -37,7 +37,7 @@ const Service = mongoose.model('Service', serviceSchema);
 
 async function run() {
   await mongoose.connect(MONGODB_URI, { useNewUrlParser: true, useUnifiedTopology: true });
-  console.log('Connected to', MONGODB_URI);
+  console.log('Connected');
 
   // Clear existing test data with care
   // await User.deleteMany({});

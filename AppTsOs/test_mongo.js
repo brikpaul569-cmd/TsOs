@@ -1,11 +1,14 @@
+// Checks that MONGODB_URI (from AppTsOs/.env) is reachable. Usage: node test_mongo.js
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 const mongoose = require('mongoose');
-const uri = 'mongodb+srv://brik3391_db_user:vCmh7gDbW1GGV3wI@s9e1zvd.mongodb.net/trasteos_mvp?retryWrites=true&w=majority&appName=Cluster0';
-mongoose.connect(uri)
+
+mongoose.connect(process.env.MONGODB_URI)
   .then(() => {
-    console.log("SUCCESS!");
+    console.log('SUCCESS!');
     process.exit(0);
   })
-  .catch(err => {
-    console.error("FAIL:", err.message);
+  .catch((err) => {
+    console.error('FAIL:', err.message);
     process.exit(1);
   });
