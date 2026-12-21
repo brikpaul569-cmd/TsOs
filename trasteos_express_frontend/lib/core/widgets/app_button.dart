@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_theme.dart';
 
 /// Full-width action. While [isLoading] it cannot be pressed and shows progress.
 class AppButton extends StatelessWidget {
@@ -7,9 +8,16 @@ class AppButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool isLoading;
   final bool _primary;
+  final bool _accent;
 
   const AppButton({super.key, required this.label, required this.onPressed, this.icon, this.isLoading = false})
-      : _primary = true;
+      : _primary = true,
+        _accent = false;
+
+  /// For dark blocks, where the black button would disappear.
+  const AppButton.accent({super.key, required this.label, required this.onPressed, this.icon, this.isLoading = false})
+      : _primary = true,
+        _accent = true;
 
   const AppButton.secondary({
     super.key,
@@ -17,7 +25,8 @@ class AppButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.isLoading = false,
-  }) : _primary = false;
+  })  : _primary = false,
+        _accent = false;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +34,11 @@ class AppButton extends StatelessWidget {
     final child = isLoading
         ? SizedBox.square(
             dimension: 22,
-            child: CircularProgressIndicator(strokeWidth: 2.5, semanticsLabel: label),
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              semanticsLabel: label,
+              color: _accent ? Colors.white : AppColors.primary,
+            ),
           )
         : Row(
             mainAxisSize: MainAxisSize.min,
@@ -37,7 +50,18 @@ class AppButton extends StatelessWidget {
     return SizedBox(
       width: double.infinity,
       child: _primary
-          ? ElevatedButton(onPressed: action, child: child)
+          ? ElevatedButton(
+              onPressed: action,
+              style: _accent
+                  ? ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: AppColors.primary,
+                      disabledBackgroundColor: Colors.white24,
+                      disabledForegroundColor: Colors.white70,
+                    )
+                  : null,
+              child: child,
+            )
           : OutlinedButton(onPressed: action, child: child),
     );
   }

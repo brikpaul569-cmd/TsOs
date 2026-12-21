@@ -4,6 +4,8 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../core/config/app_constants.dart';
 import '../cubit/map_cubit.dart';
+import '../map_pins.dart';
+import '../map_style.dart';
 
 class HomeMapWidget extends StatefulWidget {
   const HomeMapWidget({super.key});
@@ -14,11 +16,16 @@ class HomeMapWidget extends StatefulWidget {
 
 class _HomeMapWidgetState extends State<HomeMapWidget> {
   MapCubit? _mapCubit;
+  Map<String, BitmapDescriptor> _pins = const {};
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _mapCubit ??= context.read<MapCubit>();
+    if (_mapCubit != null) return;
+    _mapCubit = context.read<MapCubit>();
+    loadMapPins(MediaQuery.devicePixelRatioOf(context)).then((pins) {
+      if (mounted) setState(() => _pins = pins);
+    });
   }
 
   @override
@@ -26,11 +33,12 @@ class _HomeMapWidgetState extends State<HomeMapWidget> {
     return BlocBuilder<MapCubit, MapState>(
       builder: (context, state) {
         return GoogleMap(
+          style: mapStyle,
           initialCameraPosition: const CameraPosition(
             target: LatLng(AppConstants.bogotaLat, AppConstants.bogotaLng),
             zoom: AppConstants.defaultZoom,
           ),
-          markers: state.markers,
+          markers: withPins(state.markers, _pins),
           polylines: state.polylines,
           myLocationButtonEnabled: false,
           zoomControlsEnabled: false,

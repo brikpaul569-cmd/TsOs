@@ -17,6 +17,7 @@ import '../../../maps/presentation/widgets/search_bar_widget.dart';
 import '../../../auth/domain/entities/user_entity.dart';
 import '../../../location/driver_location_publisher.dart';
 import '../../../services/presentation/widgets/trips_section.dart';
+import '../widgets/home_shell.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -72,12 +73,15 @@ class HomeScreen extends StatelessWidget {
                   },
                 ),
               ],
-              child: isDriver
-                  ? _DriverHomeScaffold(user: user)
-                  : BlocProvider(
-                      create: (_) => sl<MapCubit>(),
-                      child: _ClientHomeScaffold(user: user),
-                    ),
+              child: HomeShell(
+                user: user,
+                home: isDriver
+                    ? _DriverHomeScaffold(user: user)
+                    : BlocProvider(
+                        create: (_) => sl<MapCubit>(),
+                        child: _ClientHomeScaffold(user: user),
+                      ),
+              ),
             );
           },
         ),
@@ -110,13 +114,6 @@ class _DriverHomeScaffold extends StatelessWidget {
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: 'Cerrar sesión',
-            onPressed: () => context.read<AuthCubit>().logout(),
-          ),
-        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.md),
@@ -138,26 +135,17 @@ class _ClientHomeScaffold extends StatelessWidget {
         children: [
           const Positioned.fill(child: HomeMapWidget()),
           Positioned(
-            top: MediaQuery.paddingOf(context).top,
-            left: 0,
-            right: 0,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            top: MediaQuery.paddingOf(context).top + AppSpacing.sm,
+            left: AppSpacing.md,
+            child: AppCard(
+              floating: true,
+              padding: const EdgeInsets.fromLTRB(6, 6, AppSpacing.md, 6),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Hola, ${user.name.split(' ').first}',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        shadows: const [Shadow(color: Colors.white, blurRadius: 8)],
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.logout, color: AppColors.textPrimary),
-                    tooltip: 'Cerrar sesión',
-                    onPressed: () => context.read<AuthCubit>().logout(),
-                  ),
+                  AppBadge.initial(user.name, size: 36),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text('Hola, ${user.name.split(' ').first}', style: Theme.of(context).textTheme.titleSmall),
                 ],
               ),
             ),
@@ -165,7 +153,7 @@ class _ClientHomeScaffold extends StatelessWidget {
           Positioned(
             left: AppSpacing.md,
             right: AppSpacing.md,
-            bottom: AppSpacing.lg,
+            bottom: AppSpacing.sm,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -320,7 +308,7 @@ class _DriverContentState extends State<_DriverContent> {
         const SizedBox(height: AppSpacing.md),
         _VehicleCard(user: user),
         const SizedBox(height: AppSpacing.md),
-        const TripsSection(showHistory: true),
+        const TripsSection(),
       ],
     );
   }
@@ -343,7 +331,7 @@ class _AvailabilityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return AppCard(
-      color: isActive ? AppColors.primarySoft : AppColors.surface,
+      color: isActive ? AppColors.accent : AppColors.surface,
       padding: EdgeInsets.zero,
       child: SwitchListTile(
         value: isActive,

@@ -7,6 +7,8 @@ import '../../../../core/di/injection_container.dart';
 import '../../../../core/enums/service_status.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/step_progress.dart';
+import '../../../../core/utils/currency.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
 import '../../../services/presentation/cubit/trip_cubit.dart';
 import '../widgets/tracking_map_widget.dart';
@@ -34,25 +36,6 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
         BlocProvider(create: (_) => sl<SocketCubit>()..connectAndJoin(widget.serviceId)),
       ],
       child: Scaffold(
-        extendBodyBehindAppBar: true,
-        appBar: AppBar(
-          backgroundColor: Colors.white.withValues(alpha: 0.95),
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.textPrimary),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          title: Column(
-            children: [
-              Text('Seguimiento en vivo', style: Theme.of(context).textTheme.titleMedium),
-              Text(
-                '#${widget.serviceId.length > 8 ? widget.serviceId.substring(0, 8) : widget.serviceId}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ),
-          centerTitle: true,
-        ),
         body: BlocConsumer<TripCubit, TripState>(
           listenWhen: (previous, current) => current.error != null && current.trip != null,
           listener: (context, state) => ScaffoldMessenger.of(context).showSnackBar(
@@ -61,7 +44,12 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
           builder: (context, state) {
             final trip = state.trip;
             if (trip == null) {
-              return _LoadingOrError(error: state.error, onRetry: context.read<TripCubit>().load);
+              return Stack(
+                children: [
+                  _LoadingOrError(error: state.error, onRetry: context.read<TripCubit>().load),
+                  const _BackButton(),
+                ],
+              );
             }
             return Stack(
               children: [
@@ -70,9 +58,10 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                   destination: trip.destination,
                   driverLocation: state.driverLocation,
                 ),
+                const _BackButton(),
                 Positioned(
-                  top: kToolbarHeight + MediaQuery.of(context).padding.top + 8,
-                  right: 16,
+                  top: MediaQuery.paddingOf(context).top + 18,
+                  right: AppSpacing.md,
                   child: BlocBuilder<SocketCubit, SocketState>(
                     builder: (_, socketState) => _ConnectionBadge(state: socketState),
                   ),
@@ -83,6 +72,7 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                   right: 0,
                   child: _StatusPanel(
                     currentStatus: trip.status,
+                    price: trip.totalPrice,
                     // Drivers do not need their own contact card.
                     driverInfo: state.isDriver ? null : trip.driver,
                     action: state.isDriver && trip.status.nextForDriver != null
@@ -99,6 +89,29 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _BackButton extends StatelessWidget {
+  const _BackButton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      top: MediaQuery.paddingOf(context).top + AppSpacing.sm,
+      left: AppSpacing.md,
+      child: Material(
+        color: AppColors.surface,
+        elevation: 4,
+        shadowColor: Colors.black38,
+        shape: const CircleBorder(),
+        child: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Volver',
+          onPressed: () => Navigator.of(context).pop(),
         ),
       ),
     );
@@ -227,6 +240,7 @@ class _PulsingDot extends StatelessWidget {
 
 class _StatusPanel extends StatelessWidget {
   final ServiceStatus currentStatus;
+  final num price;
   final Map<String, dynamic>? driverInfo;
   final Widget? action;
   final bool expanded;
@@ -234,6 +248,7 @@ class _StatusPanel extends StatelessWidget {
 
   const _StatusPanel({
     required this.currentStatus,
+    required this.price,
     required this.driverInfo,
     this.action,
     required this.expanded,
@@ -242,6 +257,7 @@ class _StatusPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final step = _ServiceStepper._steps.indexWhere((s) => s.$1 == currentStatus);
     return AnimatedContainer(
       duration: 350.ms,
       curve: Curves.easeInOutCubic,
@@ -282,7 +298,7 @@ class _StatusPanel extends StatelessWidget {
                           children: [
                             Text(
                               currentStatus.displayLabel,
-                              style: Theme.of(context).textTheme.titleMedium,
+                              style: Theme.of(context).textTheme.titleLarge,
                             ),
                             Text(
                               _statusDescription(currentStatus),
@@ -304,8 +320,30 @@ class _StatusPanel extends StatelessWidget {
             ),
           ),
 
-          // Divider
-          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (step >= 0) ...[
+                  StepProgress(current: step, total: _ServiceStepper._steps.length),
+                  const SizedBox(height: 12),
+                ],
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    AppPill(icon: Icons.payments_outlined, label: formatCop(price)),
+                    if (step >= 0)
+                      AppPill(
+                        icon: Icons.flag_outlined,
+                        label: 'Paso ${step + 1} de ${_ServiceStepper._steps.length}',
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
 
           // Info conductor (si aplica) ────────────────────────────────────
           if (driverInfo != null)
@@ -358,14 +396,14 @@ class _StatusIcon extends StatelessWidget {
     return AppBadge.icon(icon, color: color);
   }
 
-  (IconData, Color) _iconData(ServiceStatus s) => switch (s) {
+  (IconData, Color?) _iconData(ServiceStatus s) => switch (s) {
         ServiceStatus.created => (Icons.add_circle_outline, AppColors.info),
         ServiceStatus.searchingDriver => (Icons.search, AppColors.warning),
-        ServiceStatus.driverAssigned => (Icons.person_pin_circle_outlined, AppColors.primary),
-        ServiceStatus.driverAccepted => (Icons.directions_car_outlined, AppColors.primary),
+        ServiceStatus.driverAssigned => (Icons.person_pin_circle_outlined, null),
+        ServiceStatus.driverAccepted => (Icons.directions_car_outlined, null),
         ServiceStatus.driverArrived => (Icons.location_on_outlined, AppColors.warning),
         ServiceStatus.loading => (Icons.inventory_2_outlined, AppColors.info),
-        ServiceStatus.inTransit => (Icons.local_shipping_outlined, AppColors.primary),
+        ServiceStatus.inTransit => (Icons.local_shipping_outlined, null),
         ServiceStatus.unloading => (Icons.unarchive_outlined, AppColors.info),
         ServiceStatus.completed => (Icons.check_circle_outline, AppColors.success),
         ServiceStatus.cancelled => (Icons.cancel_outlined, AppColors.error),
@@ -385,9 +423,13 @@ class _DriverInfoRow extends StatelessWidget {
     final vehicle = info['vehicle'] as Map?;
     final plate = vehicle?['plate']?.toString() ?? info['vehiclePlate']?.toString();
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      ),
       child: Row(
         children: [
           AppBadge.initial(name),
@@ -397,25 +439,22 @@ class _DriverInfoRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(name,
-                    style: Theme.of(context).textTheme.titleSmall),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Colors.white)),
                 if (plate != null || phone != null)
                   Text(
                     [if (plate != null) 'Placa: $plate', if (phone != null) phone]
                         .join(' · '),
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.accent),
                   ),
               ],
             ),
           ),
           if (phone != null)
             Container(
-              decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
+              decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
               child: IconButton(
                 icon: const Icon(Icons.call_outlined,
-                    color: AppColors.success, size: 20),
+                    color: AppColors.primary, size: 20),
                 onPressed: () async {
                   final messenger = ScaffoldMessenger.of(context);
                   final opened = await launchUrl(Uri(scheme: 'tel', path: phone))

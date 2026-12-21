@@ -1,32 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Brand palette: purple on light surfaces, with neutrals tinted towards it.
+/// Brand palette: black for what matters, soft mint as the accent, light grey behind.
 abstract final class AppColors {
   // ── Brand ──
-  static const Color primary = Color(0xFF6200EA);
-  static const Color primaryLight = Color(0xFF9D46FF);
-  static const Color primarySoft = Color(0xFFF0E8FF); // Selected or highlighted background
+  static const Color primary = Color(0xFF111413); // Actions and key blocks
+  static const Color accent = Color(0xFFB9E0D9); // Soft mint. Dark text only: white is unreadable on it
+  static const Color primarySoft = Color(0xFFE1F2EE); // Selected or informative background
 
   // ── Surfaces ──
-  static const Color background = Color(0xFFF7F5FB);
+  static const Color background = Color(0xFFEDEFF0);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceVariant = Color(0xFFF0EDF6);
+  static const Color surfaceVariant = Color(0xFFE3E7E7);
 
-  // ── Text: all readable on white and on [background] (4.5:1 or more) ──
-  static const Color textPrimary = Color(0xFF1C1726);
-  static const Color textSecondary = Color(0xFF534C60);
-  static const Color textTertiary = Color(0xFF6A6378);
+  // ── Text: readable on every light surface (4.5:1 or more) ──
+  static const Color textPrimary = Color(0xFF111413);
+  static const Color textSecondary = Color(0xFF434B49);
+  static const Color textTertiary = Color(0xFF515A58);
 
   // ── Meaning, also used as text ──
-  static const Color success = Color(0xFF23773A);
-  static const Color warning = Color(0xFF9C5100);
-  static const Color error = Color(0xFFC92A2A);
-  static const Color info = Color(0xFF1864AB);
+  static const Color success = Color(0xFF18644A);
+  static const Color warning = Color(0xFF874600);
+  static const Color error = Color(0xFFA81F1F);
+  static const Color info = Color(0xFF175A91);
 
   // ── Lines ──
-  static const Color border = Color(0xFFE2DDEC);
-  static const Color divider = Color(0xFFECE8F3);
+  static const Color border = Color(0xFFD5DBDA);
+  static const Color divider = Color(0xFFE3E7E7);
 }
 
 /// Espaciado y radios consistentes.
@@ -38,10 +38,10 @@ abstract final class AppSpacing {
   static const double xl = 32;
   static const double xxl = 48;
 
-  static const double radiusSm = 8;
-  static const double radiusMd = 12;
-  static const double radiusLg = 16;
-  static const double radiusXl = 24;
+  static const double radiusSm = 12;
+  static const double radiusMd = 16;
+  static const double radiusLg = 24;
+  static const double radiusXl = 32;
   static const double radiusFull = 999;
 }
 
@@ -56,10 +56,10 @@ abstract final class AppTheme {
     const primary = AppColors.textPrimary;
     const secondary = AppColors.textSecondary;
     return TextTheme(
-      displaySmall: style(34, FontWeight.w700, primary, height: 1.15, spacing: -0.8),
-      headlineMedium: style(28, FontWeight.w700, primary, height: 1.2, spacing: -0.6),
-      headlineSmall: style(24, FontWeight.w700, primary, height: 1.25, spacing: -0.4),
-      titleLarge: style(20, FontWeight.w700, primary, height: 1.3, spacing: -0.2),
+      displaySmall: style(36, FontWeight.w600, primary, height: 1.15, spacing: -1),
+      headlineMedium: style(28, FontWeight.w600, primary, height: 1.2, spacing: -0.6),
+      headlineSmall: style(24, FontWeight.w600, primary, height: 1.25, spacing: -0.4),
+      titleLarge: style(20, FontWeight.w600, primary, height: 1.3, spacing: -0.2),
       titleMedium: style(16, FontWeight.w600, primary),
       titleSmall: style(15, FontWeight.w600, primary),
       bodyLarge: style(16, FontWeight.w400, primary),
@@ -74,6 +74,7 @@ abstract final class AppTheme {
   static ThemeData get lightTheme {
     final text = _textTheme;
     final rounded = RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusMd));
+    const pill = StadiumBorder();
     const buttonPadding = EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 14);
     OutlineInputBorder inputBorder(Color color, [double width = 1]) => OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
@@ -90,8 +91,10 @@ abstract final class AppTheme {
         onPrimary: Colors.white,
         primaryContainer: AppColors.primarySoft,
         onPrimaryContainer: AppColors.primary,
-        secondary: AppColors.primaryLight,
-        onSecondary: Colors.white,
+        secondary: AppColors.accent,
+        onSecondary: AppColors.primary,
+        secondaryContainer: AppColors.accent,
+        onSecondaryContainer: AppColors.primary,
         surface: AppColors.surface,
         onSurface: AppColors.textPrimary,
         onSurfaceVariant: AppColors.textSecondary,
@@ -114,7 +117,6 @@ abstract final class AppTheme {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-          side: const BorderSide(color: AppColors.border),
         ),
       ),
       listTileTheme: ListTileThemeData(
@@ -129,9 +131,9 @@ abstract final class AppTheme {
           disabledBackgroundColor: AppColors.surfaceVariant,
           disabledForegroundColor: AppColors.textTertiary,
           elevation: 0,
-          minimumSize: const Size(64, 52),
+          minimumSize: const Size(64, 54),
           padding: buttonPadding,
-          shape: rounded,
+          shape: pill,
           textStyle: text.labelLarge,
         ),
       ),
@@ -139,10 +141,10 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.primary,
           backgroundColor: AppColors.surface,
-          side: const BorderSide(color: AppColors.border),
-          minimumSize: const Size(64, 52),
+          side: const BorderSide(color: AppColors.primary, width: 1.5),
+          minimumSize: const Size(64, 54),
           padding: buttonPadding,
-          shape: rounded,
+          shape: pill,
           textStyle: text.labelLarge,
         ),
       ),
@@ -150,19 +152,42 @@ abstract final class AppTheme {
         style: TextButton.styleFrom(
           foregroundColor: AppColors.primary,
           minimumSize: const Size(48, 48),
-          shape: rounded,
+          shape: pill,
           textStyle: text.labelLarge?.copyWith(fontSize: 15),
         ),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected) ? Colors.white : AppColors.textTertiary,
+          (states) => states.contains(WidgetState.selected) ? AppColors.accent : AppColors.textTertiary,
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected) ? AppColors.primary : AppColors.surfaceVariant,
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected) ? AppColors.primary : AppColors.textTertiary,
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        height: 68,
+        elevation: 0,
+        backgroundColor: AppColors.primary,
+        indicatorColor: AppColors.accent,
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            color: states.contains(WidgetState.selected) ? AppColors.primary : Colors.white,
+          ),
+        ),
+        labelTextStyle: WidgetStatePropertyAll(text.labelSmall?.copyWith(color: Colors.white)),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          backgroundColor: AppColors.surface,
+          foregroundColor: AppColors.textPrimary,
+          selectedBackgroundColor: AppColors.primary,
+          selectedForegroundColor: Colors.white,
+          side: const BorderSide(color: AppColors.border),
+          minimumSize: const Size(48, 48),
+          textStyle: text.titleSmall,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

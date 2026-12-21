@@ -78,6 +78,25 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the bottom bar opens trips and profile, and back returns home', (tester) async {
+    await showHome(tester, driver);
+    await tester.tap(find.text('Viajes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Aún no has completado ningún servicio.'), findsOneWidget);
+
+    await tester.tap(find.text('Perfil'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Cerrar sesión').hitTestable(), findsOneWidget);
+    expect(find.text('Luis Mora'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('No disponible').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the client can reach the address fields on a small phone', (tester) async {
     await showHome(tester, client);
     expect(find.text('Hola, Ana'), findsOneWidget);

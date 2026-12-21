@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../../../../core/di/injection_container.dart';
+import '../../data/datasources/maps_remote_datasource.dart';
+import '../map_pins.dart';
+import '../map_style.dart';
+import '../route_line.dart';
 
 class TrackingMapWidget extends StatefulWidget {
   final LatLng origin;
@@ -19,19 +24,34 @@ class TrackingMapWidget extends StatefulWidget {
 
 class _TrackingMapWidgetState extends State<TrackingMapWidget> {
   GoogleMapController? _mapController;
-  BitmapDescriptor? _driverIcon;
+  Map<String, BitmapDescriptor> _pins = const {};
+  Polyline? _route;
 
   @override
   void initState() {
     super.initState();
-    _loadCustomMarker();
+    _loadRoute();
   }
 
-  Future<void> _loadCustomMarker() async {
-    try {
-      // Creamos un marcador por defecto o cargamos un Asset si existe
-      _driverIcon = BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
-    } catch (_) {}
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_pins.isNotEmpty) return;
+    loadMapPins(MediaQuery.devicePixelRatioOf(context)).then((pins) {
+      if (mounted) setState(() => _pins = pins);
+    });
+  }
+
+  /// The trip is still usable without the line, so a failure is ignored.
+  Future<void> _loadRoute() async {
+    final data = await sl<MapsRemoteDatasource>().getDirections(
+      widget.origin.latitude,
+      widget.origin.longitude,
+      widget.destination.latitude,
+      widget.destination.longitude,
+    );
+    final points = data?['polyline'];
+    if (mounted && points is String) setState(() => _route = routeLine(points));
   }
 
   @override
@@ -55,14 +75,12 @@ class _TrackingMapWidgetState extends State<TrackingMapWidget> {
       Marker(
         markerId: const MarkerId('origin'),
         position: widget.origin,
-        infoWindow: const InfoWindow(title: 'Origen del Trasteo'),
-        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
+        infoWindow: const InfoWindow(title: 'Recogida'),
       ),
       Marker(
         markerId: const MarkerId('destination'),
         position: widget.destination,
-        infoWindow: const InfoWindow(title: 'Destino del Trasteo'),
-        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+        infoWindow: const InfoWindow(title: 'Entrega'),
       ),
     };
 
@@ -71,19 +89,21 @@ class _TrackingMapWidgetState extends State<TrackingMapWidget> {
         Marker(
           markerId: const MarkerId('driver'),
           position: widget.driverLocation!,
-          infoWindow: const InfoWindow(title: 'Conductor / Furgón'),
-          icon: _driverIcon ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
-          rotation: 0.0, // Rotar según dirección de ser necesario
+          infoWindow: const InfoWindow(title: 'Conductor'),
         ),
       );
     }
 
     return GoogleMap(
+      style: mapStyle,
       initialCameraPosition: CameraPosition(
         target: widget.driverLocation ?? widget.origin,
         zoom: 14.0,
       ),
-      markers: markers,
+      markers: withPins(markers, _pins),
+      polylines: {if (_route != null) _route!},
+      // Keeps the route above the status panel.
+      padding: const EdgeInsets.only(bottom: 220),
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,
       onMapCreated: (controller) {

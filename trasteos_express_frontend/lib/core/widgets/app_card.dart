@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 
-/// Standard surface: white, thin border, no shadow. Raised only when it floats over a map.
+/// Standard surface: white and rounded, no line or shadow. Raised only when it floats over a map.
 class AppCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -25,7 +25,6 @@ class AppCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        side: floating ? BorderSide.none : const BorderSide(color: AppColors.border),
       ),
       child: Padding(padding: padding, child: child),
     );

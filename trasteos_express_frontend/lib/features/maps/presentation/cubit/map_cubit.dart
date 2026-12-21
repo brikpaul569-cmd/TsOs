@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:equatable/equatable.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../data/datasources/maps_remote_datasource.dart';
+import '../route_line.dart';
 
 class MapState extends Equatable {
   final List<Map<String, dynamic>> suggestions;
@@ -177,17 +177,7 @@ class MapCubit extends Cubit<MapState> {
     if (isClosed) return;
 
     if (data != null && data['polyline'] != null) {
-      final polylineCoordinates = _decodePolyline(data['polyline'] as String);
-      final polyline = Polyline(
-        polylineId: const PolylineId('route'),
-        color: const Color(0xFF2196F3),
-        width: 5,
-        points: polylineCoordinates,
-        jointType: JointType.round,
-        startCap: Cap.roundCap,
-        endCap: Cap.roundCap,
-      );
-
+      final polyline = routeLine(data['polyline'] as String);
       final bounds = _calculateBounds(origin, destination);
       emit(state.copyWith(polylines: {polyline}, bounds: bounds));
       _fitCameraToContent();
@@ -218,40 +208,6 @@ class MapCubit extends Cubit<MapState> {
         CameraUpdate.newLatLngZoom(state.origin!, 14),
       );
     }
-  }
-
-  List<LatLng> _decodePolyline(String encoded) {
-    final points = <LatLng>[];
-    var index = 0;
-    var lat = 0;
-    var lng = 0;
-
-    while (index < encoded.length) {
-      var shift = 0;
-      var result = 0;
-      int byte;
-      do {
-        byte = encoded.codeUnitAt(index++) - 63;
-        result |= (byte & 0x1f) << shift;
-        shift += 5;
-      } while (byte >= 0x20);
-      final deltaLat = (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
-      lat += deltaLat;
-
-      shift = 0;
-      result = 0;
-      do {
-        byte = encoded.codeUnitAt(index++) - 63;
-        result |= (byte & 0x1f) << shift;
-        shift += 5;
-      } while (byte >= 0x20);
-      final deltaLng = (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
-      lng += deltaLng;
-
-      points.add(LatLng(lat / 1e5, lng / 1e5));
-    }
-
-    return points;
   }
 
   void clearSuggestions() {

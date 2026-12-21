@@ -1,30 +1,37 @@
 import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 
-/// Icon or initial on a soft circle.
+/// Icon or initial on a mint circle, or on a soft tone of [color] when it carries a meaning.
 class AppBadge extends StatelessWidget {
   final IconData? icon;
   final String? initial;
-  final Color color;
+  final Color? color;
   final double size;
 
-  const AppBadge.icon(IconData this.icon, {super.key, this.color = AppColors.primary, this.size = 44})
+  /// White circle, for use over a mint block.
+  final bool onAccent;
+
+  const AppBadge.icon(IconData this.icon, {super.key, this.color, this.size = 44, this.onAccent = false})
       : initial = null;
 
-  AppBadge.initial(String name, {super.key, this.color = AppColors.primary, this.size = 44})
+  AppBadge.initial(String name, {super.key, this.color, this.size = 44, this.onAccent = false})
       : icon = null,
         initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
 
   @override
   Widget build(BuildContext context) {
+    final foreground = color ?? AppColors.primary;
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
+      decoration: BoxDecoration(
+        color: onAccent ? AppColors.surface : color?.withValues(alpha: 0.12) ?? AppColors.accent,
+        shape: BoxShape.circle,
+      ),
       child: icon != null
-          ? Icon(icon, color: color, size: size / 2)
-          : Text(initial!, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: color)),
+          ? Icon(icon, color: foreground, size: size / 2)
+          : Text(initial!, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: foreground)),
     );
   }
 }
@@ -41,7 +48,7 @@ class AppPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: AppColors.primarySoft,
+        color: AppColors.accent,
         borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
       ),
       child: Row(

@@ -5,6 +5,8 @@ import '../../../../core/config/app_router.dart';
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../../core/widgets/app_badge.dart';
+import '../../../../core/widgets/sketches.dart';
 import '../../../socket/data/socket_service.dart';
 import '../../data/services_remote_datasource.dart';
 import '../../data/trip.dart';
@@ -95,15 +97,18 @@ class _TripsSectionState extends State<TripsSection> with RouteAware {
       children: [
         for (final trip in active) _TripTile(trip: trip, highlighted: true, onTap: () => _open(trip)),
         if (widget.showHistory) ...[
-          const SizedBox(height: AppSpacing.md),
+          if (active.isNotEmpty) const SizedBox(height: AppSpacing.sm),
           Text('Servicios recientes', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: AppSpacing.sm),
           if (history.isEmpty)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-              child: Text(
-                'Aún no has completado ningún servicio.',
-                textAlign: TextAlign.center,
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+              child: Column(
+                children: [
+                  BoxesSketch(),
+                  SizedBox(height: AppSpacing.md),
+                  Text('Aún no has completado ningún servicio.', textAlign: TextAlign.center),
+                ],
               ),
             ),
           for (final trip in history) _TripTile(trip: trip, onTap: () => _open(trip)),
@@ -122,24 +127,26 @@ class _TripTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final foreground = highlighted ? Colors.white : AppColors.textPrimary;
     return Card(
-      color: highlighted ? AppColors.primarySoft : AppColors.surface,
+      color: highlighted ? AppColors.primary : AppColors.surface,
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: ListTile(
         onTap: onTap,
-        leading: Icon(
-          Icons.local_shipping_outlined,
-          color: highlighted ? AppColors.primary : AppColors.textSecondary,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+        leading: const AppBadge.icon(Icons.local_shipping_outlined),
         title: Text(
-          highlighted ? 'Viaje en curso: ${trip.status.displayLabel}' : trip.status.displayLabel,
+          highlighted ? 'En curso: ${trip.status.displayLabel}' : trip.status.displayLabel,
+          style: text.titleSmall?.copyWith(color: foreground),
         ),
         subtitle: Text(
           '${formatCop(trip.totalPrice)} · ${trip.destinationAddress}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
+          style: text.bodySmall?.copyWith(color: highlighted ? AppColors.accent : null),
         ),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: Icon(Icons.chevron_right, color: foreground),
       ),
     );
   }

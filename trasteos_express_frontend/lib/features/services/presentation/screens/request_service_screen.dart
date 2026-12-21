@@ -11,6 +11,9 @@ import '../../../../core/utils/currency.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/route_points.dart';
+import '../../../../core/widgets/sketches.dart';
+import '../../../../core/widgets/step_progress.dart';
+import '../../../../core/utils/vehicle_label.dart';
 
 /// Pantalla paso a paso para solicitar un trasteo.
 ///
@@ -59,6 +62,8 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
 
   // Estado de red
   bool _isLoading = false;
+  bool _isQuoting = false;
+  int _quoteRequests = 0;
   String? _errorMessage;
   Map<String, dynamic>? _quoteResult;
 
@@ -85,7 +90,10 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     }
     _originCoords = widget.origin;
     _destCoords = widget.destination;
+    _quoteService();
   }
+
+  bool get _hasRoute => _originCoords != null && _destCoords != null;
 
   @override
   void dispose() {
@@ -94,17 +102,15 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     super.dispose();
   }
 
-  // ── Paso 3a: Cotizar con el backend ───────────────────────
-  Future<void> _quoteService() async {
-    // Validación básica de coordenadas
-    if (_originCoords == null || _destCoords == null) {
-      setState(() => _errorMessage =
-          'Selecciona origen y destino en el mapa antes de continuar.');
-      return;
-    }
-
+  /// Asks the backend for the price of the current choices. Returns whether it is up to date.
+  Future<bool> _quoteService() async {
+    if (!_hasRoute) return false;
+    final request = ++_quoteRequests;
     setState(() {
-      _isLoading = true;
+      // The old price no longer matches the choices.
+      _quoteResult = null;
+      _createdServiceId = null;
+      _isQuoting = true;
       _errorMessage = null;
     });
 
@@ -122,20 +128,44 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         'helpersCount': _helpersCount,
         'city': 'Bogotá',
       });
-
-      if (!mounted) return;
+      // A newer request owns the result.
+      if (!mounted || request != _quoteRequests) return false;
       setState(() {
-        _isLoading = false;
-        _createdServiceId = null;
+        _isQuoting = false;
         _quoteResult = response.data as Map<String, dynamic>;
-        _currentStep = 2;
       });
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _quoteRequests) return false;
       setState(() {
-        _isLoading = false;
+        _isQuoting = false;
         _errorMessage = 'Error al cotizar: ${apiErrorMessage(e)}';
       });
+      return false;
+    }
+  }
+
+  Future<void> _next() async {
+    switch (_currentStep) {
+      case 0 when !_hasRoute:
+        setState(() => _errorMessage =
+            'Vuelve al mapa y elige la recogida y la entrega de la lista de sugerencias.');
+      case 0:
+        setState(() => _currentStep = 1);
+      case 1:
+        // Asked again: the rate depends on the time of day.
+        if (await _quoteService() && mounted && _currentStep == 1) setState(() => _currentStep = 2);
+      default:
+        await _confirmService();
+    }
+  }
+
+  void _back() {
+    if (_isLoading) return;
+    if (_currentStep > 0) {
+      setState(() => _currentStep--);
+    } else {
+      context.pop();
     }
   }
 
@@ -184,8 +214,6 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             content: Text(
               'Buscando el mejor conductor para ti...',
             ),
-            backgroundColor: AppColors.primary,
-            behavior: SnackBarBehavior.floating,
           ),
         );
         context.pushReplacement('/tracking/$serviceId');
@@ -206,14 +234,30 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Solicitar trasteo')),
-      body: Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.light(primary: AppColors.primary),
+    const titles = ['Elige tu vehículo', '¿Qué vas a llevar?', 'Revisa y confirma'];
+    return PopScope(
+      canPop: _currentStep == 0 && !_isLoading,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Atrás', onPressed: _back),
+          title: const Text('Solicitar trasteo'),
         ),
-        child: Column(
+        bottomNavigationBar: _PriceBar(
+          price: _quoteResult?['estimatedPrice'] as num?,
+          isQuoting: _isQuoting,
+          isSending: _isLoading,
+          label: _currentStep == 2 ? 'Solicitar' : 'Continuar',
+          onPressed: _next,
+        ),
+        body: Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.md),
+              child: StepProgress(current: _currentStep, total: 3),
+            ),
             // Banner de error global
             if (_errorMessage != null)
               Container(
@@ -244,79 +288,17 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                 ),
               ),
             Expanded(
-              child: Stepper(
-                currentStep: _currentStep,
-                type: StepperType.vertical,
-                elevation: 0,
-                controlsBuilder: (context, details) {
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 24.0),
-                    child: Column(
-                      children: [
-                        AppButton(
-                          label: _currentStep == 2 ? 'Confirmar y solicitar' : 'Continuar',
-                          isLoading: _isLoading,
-                          onPressed: details.onStepContinue,
-                        ),
-                        if (_currentStep > 0)
-                          TextButton(
-                            onPressed: _isLoading ? null : details.onStepCancel,
-                            child: const Text('Atrás'),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-                onStepContinue: () {
-                  if (_currentStep == 0) {
-                    final hasRoute = _originCoords != null && _destCoords != null;
-                    setState(() {
-                      _errorMessage = hasRoute
-                          ? null
-                          : 'Vuelve al mapa y elige la recogida y la entrega de la lista de sugerencias.';
-                      if (hasRoute) _currentStep = 1;
-                    });
-                  } else if (_currentStep == 1) {
-                    _quoteService();
-                  } else if (_currentStep == 2) {
-                    _confirmService();
-                  }
-                },
-                onStepCancel: () {
-                  if (_currentStep > 0) {
-                    setState(() => _currentStep -= 1);
-                  } else {
-                    context.pop();
-                  }
-                },
-                steps: [
-                  Step(
-                    title: Text('Ruta y vehículo', style: Theme.of(context).textTheme.titleMedium),
-                    subtitle: const Text('¿De dónde a dónde vamos?'),
-                    isActive: _currentStep >= 0,
-                    state: _currentStep > 0
-                        ? StepState.complete
-                        : StepState.indexed,
-                    content:
-                        _buildStep1().animate().fadeIn().slideY(begin: 0.1),
-                  ),
-                  Step(
-                    title: Text('Inventario', style: Theme.of(context).textTheme.titleMedium),
-                    subtitle: const Text('¿Qué vamos a llevar?'),
-                    isActive: _currentStep >= 1,
-                    state: _currentStep > 1
-                        ? StepState.complete
-                        : StepState.indexed,
-                    content:
-                        _buildStep2().animate().fadeIn().slideY(begin: 0.1),
-                  ),
-                  Step(
-                    title: Text('Resumen y precio', style: Theme.of(context).textTheme.titleMedium),
-                    isActive: _currentStep >= 2,
-                    content:
-                        _buildStep3().animate().fadeIn().slideY(begin: 0.1),
-                  ),
-                ],
+              child: SingleChildScrollView(
+                key: ValueKey(_currentStep),
+                padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(titles[_currentStep], style: Theme.of(context).textTheme.headlineMedium),
+                    const SizedBox(height: AppSpacing.md),
+                    switch (_currentStep) { 0 => _buildStep1(), 1 => _buildStep2(), _ => _buildStep3() },
+                  ],
+                ).animate().fadeIn(duration: 200.ms),
               ),
             ),
           ],
@@ -327,61 +309,50 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
 
   // ── STEP 1: Ruta y Detalles ────────────────────────────────
   Widget _buildStep1() {
+    final text = Theme.of(context).textTheme;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AppCard(child: RoutePoints(origin: _originController.text, destination: _destController.text)),
+        for (final (type, rooms) in const [
+          ('SMALL', '1 habitación'),
+          ('MEDIUM', '2 a 3 habitaciones'),
+          ('LARGE', '4 habitaciones o más'),
+        ])
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: _VehicleOption(
+              type: type,
+              description: rooms,
+              selected: type == _vehicleType,
+              onTap: () {
+                if (type == _vehicleType) return;
+                _vehicleType = type;
+                _quoteService();
+                setState(() {});
+              },
+            ),
+          ),
         const SizedBox(height: AppSpacing.md),
-        DropdownButtonFormField<String>(
-          isExpanded: true,
-          initialValue: _vehicleType,
-          decoration: _inputDecoration(
-            'Tamaño del vehículo',
-            Icons.local_shipping_outlined,
-          ),
-          dropdownColor: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          items: const [
-            DropdownMenuItem(
-              value: 'SMALL',
-              child: Text('Pequeño · 1 habitación'),
-            ),
-            DropdownMenuItem(
-              value: 'MEDIUM',
-              child: Text('Mediano · 2-3 habit.'),
-            ),
-            DropdownMenuItem(
-              value: 'LARGE',
-              child: Text('Grande · 4+ habit.'),
-            ),
+        Text('Ayudantes de carga', style: text.titleMedium),
+        const SizedBox(height: AppSpacing.sm),
+        SegmentedButton<int>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 0, label: Text('Ninguno')),
+            ButtonSegment(value: 1, label: Text('1')),
+            ButtonSegment(value: 2, label: Text('2')),
           ],
-          onChanged: (v) => setState(() => _vehicleType = v!),
+          selected: {_helpersCount},
+          onSelectionChanged: (value) {
+            _helpersCount = value.first;
+            _quoteService();
+            setState(() {});
+          },
         ),
-        const SizedBox(height: 16),
-        DropdownButtonFormField<int>(
-          isExpanded: true,
-          initialValue: _helpersCount,
-          decoration: _inputDecoration(
-            'Ayudantes de carga',
-            Icons.people_outline,
-          ),
-          dropdownColor: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          items: [
-            const DropdownMenuItem(
-              value: 0,
-              child: Text('Solo conductor'),
-            ),
-            DropdownMenuItem(
-              value: 1,
-              child: Text('1 (+ ${formatCop(_helperFares[_vehicleType])})'),
-            ),
-            DropdownMenuItem(
-              value: 2,
-              child: Text('2 (+ ${formatCop(_helperFares[_vehicleType]! * 2)})'),
-            ),
-          ],
-          onChanged: (v) => setState(() => _helpersCount = v!),
-        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text('${formatCop(_helperFares[_vehicleType])} por ayudante', style: text.bodySmall),
+        const SizedBox(height: AppSpacing.lg),
+        AppCard(child: RoutePoints(origin: _originController.text, destination: _destController.text)),
       ],
     );
   }
@@ -425,25 +396,9 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
 
   // ── STEP 3: Resumen y Cotización (datos reales del backend) ─
   Widget _buildStep3() {
-    if (_isLoading) {
-      return const Padding(
-        padding: EdgeInsets.all(40.0),
-        child: Center(
-          child: Column(
-            children: [
-              CircularProgressIndicator(color: AppColors.primary),
-              SizedBox(height: 16),
-              Text('Calculando la tarifa…'),
-            ],
-          ),
-        ),
-      );
-    }
-
     if (_quoteResult == null) return const SizedBox.shrink();
 
     final q = _quoteResult!;
-    final estimatedPrice = q['estimatedPrice'] ?? 0;
     final distanceInKm = (q['distanceInKm'] as num?)?.toStringAsFixed(1) ?? '0';
     final estimatedMinutes = q['estimatedMinutes'] ?? 0;
     final baseFare = q['baseFare'] ?? 0;
@@ -451,16 +406,15 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     final helpersCount = q['helpersCount'] ?? 0;
     final helperFare = q['helperFare'] ?? 0;
 
-    final text = Theme.of(context).textTheme;
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Total estimado', style: text.bodyMedium),
-          Text('${formatCop(estimatedPrice as num)} COP', style: text.displaySmall),
+          RoutePoints(origin: _originController.text, destination: _destController.text),
           const SizedBox(height: AppSpacing.md),
           const Divider(),
           const SizedBox(height: AppSpacing.md),
+          _summaryRow(Icons.local_shipping_outlined, 'Vehículo', vehicleLabel(_vehicleType)),
           _summaryRow(Icons.route_outlined, 'Distancia', '$distanceInKm km'),
           _summaryRow(Icons.schedule_outlined, 'Tiempo estimado', '$estimatedMinutes min'),
           _summaryRow(Icons.paid_outlined, 'Tarifa base', formatCop(baseFare as num)),
@@ -528,6 +482,125 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     );
   }
 
-  InputDecoration _inputDecoration(String label, IconData icon) =>
-      InputDecoration(labelText: label, prefixIcon: Icon(icon, color: AppColors.primary));
+}
+
+class _VehicleOption extends StatelessWidget {
+  final String type;
+  final String description;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _VehicleOption({
+    required this.type,
+    required this.description,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? AppColors.primarySoft : AppColors.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+          side: BorderSide(color: selected ? AppColors.primary : Colors.transparent, width: 2),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 12),
+            child: Row(
+              children: [
+                VehicleSketch(size: type),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(vehicleLabel(type), style: text.titleMedium),
+                      Text(description, style: text.bodySmall),
+                    ],
+                  ),
+                ),
+                Icon(
+                  selected ? Icons.check_circle : Icons.circle_outlined,
+                  color: selected ? AppColors.primary : AppColors.textTertiary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Keeps the price in sight during the whole request.
+class _PriceBar extends StatelessWidget {
+  final num? price;
+  final bool isQuoting;
+  final bool isSending;
+  final String label;
+  final VoidCallback onPressed;
+
+  const _PriceBar({
+    required this.price,
+    required this.isQuoting,
+    required this.isSending,
+    required this.label,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Material(
+      color: AppColors.primary,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(AppSpacing.radiusXl)),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.md, AppSpacing.md),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Total estimado', style: text.bodySmall?.copyWith(color: AppColors.accent)),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        price != null
+                            ? formatCop(price!)
+                            : isQuoting
+                                ? 'Calculando…'
+                                : 'Sin precio',
+                        style: text.headlineSmall?.copyWith(color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              SizedBox(
+                width: 150,
+                child: AppButton.accent(
+                  label: label,
+                  isLoading: isSending,
+                  onPressed: isQuoting ? null : onPressed,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
