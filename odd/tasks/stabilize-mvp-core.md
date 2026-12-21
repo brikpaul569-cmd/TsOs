@@ -68,3 +68,4 @@ Route evidence: no Writer trigger (the units are sequential and depend on shared
 - Left as is: health also reports the database (single endpoint), admin assignment requires an available driver, uploads trust the declared MIME type, retry of a service creation has no test. Existing drivers need approval by an admin. Drivers on a trip at deploy time must go online again by hand.
 - Risk: item 4 (driver reservation and concurrent accepts).
 - Next: frontend UI phases, waiting for the user to confirm order and brand colour.
+- 2026-12-21: native review of f50a8a0..1664dfb granted by the user, approved and acknowledged. Follow-ups fixed in bc4a3b5 (backend 31 unit and 29 e2e, Flutter 37). Accepted: the search guard is per process, so run a single instance.
