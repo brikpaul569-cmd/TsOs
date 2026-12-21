@@ -19,7 +19,9 @@ export class MapsService {
   /** Network failures and timeouts degrade to a non-ok response, like any other upstream error. */
   private async request(url: URL): Promise<Response> {
     try {
-      return await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      const response = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      // Read here so a body that stalls is covered by the timeout too.
+      return new Response(await response.text(), { status: response.status });
     } catch (err) {
       this.logger.warn(`[maps] request failed: ${(err as Error).name}`);
       return new Response(null, { status: 504 });

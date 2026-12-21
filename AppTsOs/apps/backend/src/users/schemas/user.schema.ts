@@ -52,6 +52,10 @@ export class User extends Document {
   @Prop({ default: false })
   available: boolean;
 
+  /** Set while a trip holds this driver. Cleared if they go offline, so they are not put back online. */
+  @Prop({ required: false })
+  reservedAt?: Date;
+
   @Prop({ default: 0 })
   rating: number;
 

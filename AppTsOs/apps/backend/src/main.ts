@@ -20,7 +20,11 @@ async function bootstrap() {
   );
 
   // Behind a proxy (Render: TRUST_PROXY_HOPS=1) rate limiting must see the real client IP.
-  app.set('trust proxy', Number(configService.get('TRUST_PROXY_HOPS') ?? 0));
+  const proxyHops = configService.get<string>('TRUST_PROXY_HOPS');
+  app.set('trust proxy', Number(proxyHops ?? 0));
+  if (proxyHops === undefined && configService.get<string>('NODE_ENV') === 'production') {
+    console.warn('[Trasteos Backend] TRUST_PROXY_HOPS is not set: behind a proxy, all users share one login rate limit');
+  }
 
   app.use(helmet());
 

@@ -332,6 +332,60 @@ describe('Trasteos API (e2e)', () => {
       expect((await setStatus(id, driverB, 'CANCELLED')).status).toBe(200);
     });
 
+    it('records acceptance only when an assigned driver confirms', async () => {
+      const id = await offerTrip();
+      await call('POST', `/services/${id}/assign-driver`, admin, { driverId: driverA.id });
+      expect((await call('GET', `/services/${id}`, client)).body.acceptedAt).toBeUndefined();
+      await setStatus(id, driverA, 'DRIVER_ACCEPTED');
+      expect((await call('GET', `/services/${id}`, client)).body.acceptedAt).toBeDefined();
+      await setStatus(id, admin, 'CANCELLED');
+    });
+
+    it('keeps a driver offline if they stopped working during the trip', async () => {
+      const id = await offerTrip();
+      expect((await respond(id, driverA)).status).toBe(201);
+      await call('PATCH', '/drivers/me/availability', driverA, { available: false });
+      await setStatus(id, admin, 'CANCELLED');
+      expect((await call('GET', '/drivers/me', driverA)).body.available).toBe(false);
+      await goOnline(driverA);
+    });
+
+    it('does not let a driver go online while an acceptance is in progress', async () => {
+      const users = app.get<Connection>(getConnectionToken()).models.User;
+      await users.updateOne({ _id: driverA.id }, { $set: { available: false, reservedAt: new Date() } });
+      expect((await call('PATCH', '/drivers/me/availability', driverA, { available: true })).status).toBe(409);
+
+      // An abandoned reservation must not lock the driver out.
+      await users.updateOne({ _id: driverA.id }, { $set: { reservedAt: new Date(Date.now() - 60_000) } });
+      expect((await call('PATCH', '/drivers/me/availability', driverA, { available: true })).status).toBe(200);
+    });
+
+    it('frees the driver when claiming the trip fails', async () => {
+      const id = await offerTrip();
+      const services = app.get<Connection>(getConnectionToken()).models.Service;
+      const failure = jest.spyOn(services, 'findOneAndUpdate').mockImplementationOnce(() => {
+        throw new Error('database down');
+      });
+      expect((await respond(id, driverA)).status).toBe(500);
+      failure.mockRestore();
+      expect((await call('GET', '/drivers/me', driverA)).body.available).toBe(true);
+      expect((await respond(id, driverA)).status).toBe(201);
+      await setStatus(id, admin, 'CANCELLED');
+    });
+
+    it('restarts a search that was left without a running process', async () => {
+      const id = await offerTrip();
+      const services = app.get<Connection>(getConnectionToken()).models.Service;
+      // Same state a restart leaves behind: searching, but unknown to this process.
+      const orphan = (await services.findById(id).lean()) as any;
+      delete orphan._id;
+      const { _id } = await services.create({ ...orphan, assignment: { ...orphan.assignment, offeredDriverIds: [] } });
+      expect((await call('POST', `/services/${_id}/start-driver-search`, client)).status).toBe(201);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const restarted = (await services.findById(_id).lean()) as any;
+      expect(restarted.assignment.offeredDriverIds).toContain(driverA.id);
+    });
+
     it('takes a driver off the market when approval is revoked', async () => {
       await call('PATCH', `/drivers/${driverB.id}/approval`, admin, { approved: false });
       const found = await call('POST', '/services/search-drivers', client, { origin: ORIGIN });
