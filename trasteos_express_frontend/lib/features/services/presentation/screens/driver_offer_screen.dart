@@ -1,14 +1,17 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../../core/utils/vehicle_label.dart';
+import '../../../../core/widgets/app_badge.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/route_points.dart';
 import '../../../socket/data/socket_service.dart';
 
 class DriverOfferScreen extends StatefulWidget {
@@ -120,294 +123,93 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
     final price = widget.offerData['totalPrice'] ?? 0;
     final helpers = widget.offerData['helpersCount'] ?? 0;
 
+    final text = Theme.of(context).textTheme;
+    final urgent = _secondsLeft <= 5;
+
     return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Fondo animado y premium
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFF0F2027), Color(0xFF203A43), Color(0xFF2C5364)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-            ),
-          ),
-          // Blur de fondo
-          BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-            child: Container(color: Colors.black.withValues(alpha: 0.2)),
-          ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Details scroll; the answer buttons below stay visible on any screen size.
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Details scroll; the answer buttons below stay visible on any screen size.
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
                         children: [
-                          // Título principal
-                          const Text(
-                            '¡NUEVA SOLICITUD!',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                              letterSpacing: 2,
-                            ),
-                          ).animate().fadeIn(duration: 400.ms).slideY(begin: -0.2),
-                          const SizedBox(height: AppSpacing.lg),
-
-                          // Reloj regresivo (Countdown)
-                          Center(
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    SizedBox(
-                                      width: 120,
-                                      height: 120,
-                                      child: CircularProgressIndicator(
-                                        value: _secondsLeft / 15,
-                                        backgroundColor: Colors.white24,
-                                        color:
-                                            _secondsLeft > 5 ? AppColors.success : AppColors.error,
-                                        strokeWidth: 12,
-                                        strokeCap: StrokeCap.round,
-                                      ),
-                                    ),
-                                    Text(
-                                      '$_secondsLeft',
-                                      style: TextStyle(
-                                        fontSize: 48,
-                                        fontWeight: FontWeight.bold,
-                                        color: _secondsLeft > 5 ? Colors.white : AppColors.error,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                              .animate(onPlay: (controller) => controller.repeat(reverse: true))
-                              .scale(
-                                begin: const Offset(1, 1),
-                                end: const Offset(1.05, 1.05),
-                                duration: 500.ms,
-                              ),
-
-                          const SizedBox(height: AppSpacing.lg),
-
-                          // Tarjeta Glassmorphism para los detalles
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(24),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-                              child: Container(
-                                padding: const EdgeInsets.all(AppSpacing.lg),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-                                ),
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      '${formatCop(price as num)} COP',
-                                      style: const TextStyle(
-                                        fontSize: 34,
-                                        fontWeight: FontWeight.w900,
-                                        // The theme green is unreadable on this dark background.
-                                        color: Color(0xFF69DB7C),
-                                        shadows: [
-                                          Shadow(
-                                            color: Colors.black26,
-                                            blurRadius: 10,
-                                            offset: Offset(0, 4),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(height: AppSpacing.md),
-                                    const Divider(color: Colors.white24),
-                                    ListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      leading: Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.primary.withValues(alpha: 0.2),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.location_on,
-                                          color: AppColors.primary,
-                                          size: 28,
-                                        ),
-                                      ),
-                                      title: const Text(
-                                        'Origen',
-                                        style: TextStyle(color: Colors.white70, fontSize: 14),
-                                      ),
-                                      subtitle: Text(
-                                        origin,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    ListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      leading: Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.info.withValues(alpha: 0.2),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.flag,
-                                          color: AppColors.info,
-                                          size: 28,
-                                        ),
-                                      ),
-                                      title: const Text(
-                                        'Destino',
-                                        style: TextStyle(color: Colors.white70, fontSize: 14),
-                                      ),
-                                      subtitle: Text(
-                                        destination,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    const Divider(color: Colors.white24),
-                                    const SizedBox(height: AppSpacing.sm),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                      children: [
-                                        _InfoBadge(
-                                          icon: Icons.people_alt,
-                                          label: helpers == 1 ? '1 ayudante' : '$helpers ayudantes',
-                                        ),
-                                        _InfoBadge(
-                                          icon: Icons.local_shipping,
-                                          label: _vehicleLabel(widget.offerData['vehicleType']),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ).animate().fadeIn(delay: 200.ms).slideY(begin: 0.1),
+                          Expanded(child: Text('Nueva solicitud', style: text.headlineSmall)),
+                          _Countdown(secondsLeft: _secondsLeft, color: urgent ? AppColors.error : AppColors.primary),
                         ],
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // Botones de acción
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _responding ? null : () => _rejectOffer(),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 20),
-                            side: const BorderSide(color: AppColors.error, width: 2),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      const SizedBox(height: AppSpacing.lg),
+                      Text('Valor del servicio', style: text.bodyMedium),
+                      Text('${formatCop(price as num)} COP', style: text.displaySmall),
+                      const SizedBox(height: AppSpacing.lg),
+                      AppCard(child: RoutePoints(origin: origin, destination: destination)),
+                      const SizedBox(height: AppSpacing.md),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          AppPill(
+                            icon: Icons.local_shipping_outlined,
+                            label: vehicleLabel(widget.offerData['vehicleType']),
                           ),
-                          child: const Text(
-                            'RECHAZAR',
-                            style: TextStyle(
-                              color: AppColors.error,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1,
-                            ),
+                          AppPill(
+                            icon: Icons.people_outline,
+                            label: switch (helpers) {
+                              0 => 'Sin ayudantes',
+                              1 => '1 ayudante',
+                              _ => '$helpers ayudantes',
+                            },
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: _responding ? null : _acceptOffer,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.success,
-                            padding: const EdgeInsets.symmetric(vertical: 20),
-                            elevation: 8,
-                            shadowColor: AppColors.success.withValues(alpha: 0.5),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          ),
-                          child:
-                              _responding
-                                  ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                  : const Text(
-                                    'ACEPTAR',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: 1,
-                                    ),
-                                  ),
-                        ),
+                        ],
                       ),
                     ],
-                  ).animate().fadeIn(delay: 400.ms).slideY(begin: 0.2),
-                  const SizedBox(height: AppSpacing.md),
-                ],
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(height: AppSpacing.md),
+              AppButton(label: 'Aceptar', isLoading: _responding, onPressed: _acceptOffer),
+              const SizedBox(height: AppSpacing.sm),
+              AppButton.secondary(label: 'Rechazar', onPressed: _responding ? null : () => _rejectOffer()),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-String _vehicleLabel(Object? type) => switch (type) {
-  'SMALL' => 'Pequeño',
-  'MEDIUM' => 'Mediano',
-  'LARGE' => 'Grande',
-  _ => 'Vehículo',
-};
+class _Countdown extends StatelessWidget {
+  final int secondsLeft;
+  final Color color;
 
-class _InfoBadge extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _InfoBadge({required this.icon, required this.label});
+  const _Countdown({required this.secondsLeft, required this.color});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.black26,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+    return Semantics(
+      label: '$secondsLeft segundos para responder',
+      excludeSemantics: true,
+      child: Stack(
+        alignment: Alignment.center,
         children: [
-          Icon(icon, color: Colors.white70, size: 20),
-          const SizedBox(width: 8),
-          Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+          SizedBox.square(
+            dimension: 64,
+            child: CircularProgressIndicator(
+              value: secondsLeft / 15,
+              backgroundColor: AppColors.border,
+              color: color,
+              strokeWidth: 6,
+              strokeCap: StrokeCap.round,
+            ),
+          ),
+          Text('$secondsLeft', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: color)),
         ],
       ),
     );

@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/enums/service_status.dart';
+import '../../../../core/widgets/app_badge.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
 import '../../../services/presentation/cubit/trip_cubit.dart';
 import '../widgets/tracking_map_widget.dart';
@@ -42,20 +44,10 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
           ),
           title: Column(
             children: [
-              const Text(
-                'Seguimiento en vivo',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
+              Text('Seguimiento en vivo', style: Theme.of(context).textTheme.titleMedium),
               Text(
                 '#${widget.serviceId.length > 8 ? widget.serviceId.substring(0, 8) : widget.serviceId}',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.textTertiary,
-                ),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
@@ -150,13 +142,7 @@ class _DriverAction extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton(
-          onPressed: isLoading ? null : onPressed,
-          child: Text(isLoading ? 'Actualizando…' : label),
-        ),
-      ),
+      child: AppButton(label: label, isLoading: isLoading, onPressed: onPressed),
     );
   }
 }
@@ -195,11 +181,7 @@ class _ConnectionBadge extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
           ),
         ],
       ),
@@ -265,7 +247,7 @@ class _StatusPanel extends StatelessWidget {
       curve: Curves.easeInOutCubic,
       decoration: const BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppSpacing.radiusXl)),
         boxShadow: [
           BoxShadow(color: Color(0x1A000000), blurRadius: 20, offset: Offset(0, -4)),
         ],
@@ -300,18 +282,11 @@ class _StatusPanel extends StatelessWidget {
                           children: [
                             Text(
                               currentStatus.displayLabel,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 16,
-                                color: AppColors.textPrimary,
-                              ),
+                              style: Theme.of(context).textTheme.titleMedium,
                             ),
                             Text(
                               _statusDescription(currentStatus),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textTertiary,
-                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
                         ),
@@ -366,7 +341,7 @@ class _StatusPanel extends StatelessWidget {
         ServiceStatus.loading => 'Cargando tus pertenencias',
         ServiceStatus.inTransit => 'Tus cosas están en camino',
         ServiceStatus.unloading => 'Descargando en el destino',
-        ServiceStatus.completed => '¡Trasteo completado! 🎉',
+        ServiceStatus.completed => '¡Trasteo completado!',
         ServiceStatus.cancelled => 'El servicio fue cancelado',
         ServiceStatus.noDriversAvailable => 'No hay conductores disponibles',
         ServiceStatus.canceledByTimeout => 'Cancelado por tiempo de espera',
@@ -380,15 +355,7 @@ class _StatusIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, color) = _iconData(status);
-    return Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        shape: BoxShape.circle,
-      ),
-      child: Icon(icon, color: color, size: 22),
-    );
+    return AppBadge.icon(icon, color: color);
   }
 
   (IconData, Color) _iconData(ServiceStatus s) => switch (s) {
@@ -423,38 +390,19 @@ class _DriverInfoRow extends StatelessWidget {
           horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Text(
-                name.isNotEmpty ? name[0].toUpperCase() : '?',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
-                  fontSize: 18,
-                ),
-              ),
-            ),
-          ),
+          AppBadge.initial(name),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(name,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 14)),
+                    style: Theme.of(context).textTheme.titleSmall),
                 if (plate != null || phone != null)
                   Text(
                     [if (plate != null) 'Placa: $plate', if (phone != null) phone]
                         .join(' · '),
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.textTertiary),
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
               ],
             ),
@@ -528,16 +476,11 @@ class _ServiceStepper extends StatelessWidget {
                   children: [
                     Text(
                       currentStatus.displayLabel,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.error,
-                        fontSize: 16,
-                      ),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppColors.error),
                     ),
                     const SizedBox(height: 4),
                     const Text(
                       'El proceso se ha detenido. Por favor intenta solicitar un nuevo servicio más tarde.',
-                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
                     ),
                   ],
                 ),
@@ -622,16 +565,11 @@ class _ServiceStepper extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 16, top: 4),
                     child: Text(
                       step.$2,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight:
-                            isActive ? FontWeight.w700 : FontWeight.w400,
-                        color: isDone
-                            ? AppColors.success
-                            : isActive
-                                ? AppColors.textPrimary
-                                : AppColors.textTertiary,
-                      ),
+                      style: isActive
+                          ? Theme.of(context).textTheme.titleSmall
+                          : Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: isDone ? AppColors.success : AppColors.textTertiary,
+                              ),
                     ),
                   ),
                 ),

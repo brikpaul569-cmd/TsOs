@@ -122,22 +122,20 @@ class _TripTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = highlighted ? Colors.white : AppColors.textPrimary;
     return Card(
-      color: highlighted ? AppColors.primary : AppColors.surface,
+      color: highlighted ? AppColors.primarySoft : AppColors.surface,
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-      clipBehavior: Clip.antiAlias,
       child: ListTile(
         onTap: onTap,
-        textColor: foreground,
-        iconColor: foreground,
-        leading: const Icon(Icons.local_shipping_outlined),
+        leading: Icon(
+          Icons.local_shipping_outlined,
+          color: highlighted ? AppColors.primary : AppColors.textSecondary,
+        ),
         title: Text(
           highlighted ? 'Viaje en curso: ${trip.status.displayLabel}' : trip.status.displayLabel,
-          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
-          '${trip.destinationAddress} · ${formatCop(trip.totalPrice)}',
+          '${formatCop(trip.totalPrice)} · ${trip.destinationAddress}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),

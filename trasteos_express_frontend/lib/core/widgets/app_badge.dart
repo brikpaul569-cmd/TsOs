@@ -1,0 +1,57 @@
+import 'package:flutter/material.dart';
+import '../config/app_theme.dart';
+
+/// Icon or initial on a soft circle.
+class AppBadge extends StatelessWidget {
+  final IconData? icon;
+  final String? initial;
+  final Color color;
+  final double size;
+
+  const AppBadge.icon(IconData this.icon, {super.key, this.color = AppColors.primary, this.size = 44})
+      : initial = null;
+
+  AppBadge.initial(String name, {super.key, this.color = AppColors.primary, this.size = 44})
+      : icon = null,
+        initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
+      child: icon != null
+          ? Icon(icon, color: color, size: size / 2)
+          : Text(initial!, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: color)),
+    );
+  }
+}
+
+/// Short fact with an icon, such as "2 ayudantes".
+class AppPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const AppPill({super.key, required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.primarySoft,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: AppColors.primary, size: 18),
+          const SizedBox(width: 6),
+          Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AppColors.primary)),
+        ],
+      ),
+    );
+  }
+}

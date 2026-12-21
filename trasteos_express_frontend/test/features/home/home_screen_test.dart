@@ -27,8 +27,22 @@ const client = UserEntity(
   isActiveDriver: false,
 );
 
+const driver = UserEntity(
+  id: 'd1',
+  name: 'Luis Mora',
+  email: 'e',
+  phone: 'p',
+  role: UserRole.driver,
+  isApproved: true,
+  isActiveDriver: true,
+  available: false,
+  vehicleType: 'FURGON',
+  vehiclePlate: 'ABC123',
+  rating: 4.8,
+);
+
 void main() {
-  testWidgets('the client can reach the address fields on a small phone', (tester) async {
+  Future<void> showHome(WidgetTester tester, UserEntity user) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -40,7 +54,7 @@ void main() {
     when(() => datasource.list()).thenAnswer((_) async => []);
     sl.registerSingleton<ServicesRemoteDatasource>(datasource);
     final getCachedUser = MockGetCachedUser();
-    when(() => getCachedUser()).thenAnswer((_) async => const Right(client));
+    when(() => getCachedUser()).thenAnswer((_) async => Right(user));
     sl.registerSingleton<GetCachedUserUseCase>(getCachedUser);
 
     await tester.pumpWidget(BlocProvider(
@@ -51,7 +65,21 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 300));
     }
+  }
 
+  setUp(sl.reset);
+
+  testWidgets('the driver sees availability and vehicle on a small phone', (tester) async {
+    await showHome(tester, driver);
+    expect(tester.takeException(), isNull);
+    expect(find.text('No disponible').hitTestable(), findsOneWidget);
+    expect(find.text('ABC123 · Furgón'), findsOneWidget);
+    expect(find.text('4.8'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the client can reach the address fields on a small phone', (tester) async {
+    await showHome(tester, client);
     expect(find.text('Hola, Ana'), findsOneWidget);
     expect(find.byType(MapSearchBar).hitTestable(), findsNWidgets(2));
     await tester.pumpWidget(const SizedBox());

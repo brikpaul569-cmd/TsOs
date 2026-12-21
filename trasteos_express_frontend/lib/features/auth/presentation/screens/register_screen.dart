@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../cubit/auth_cubit.dart';
 
 // ─── Tipos de vehículo disponibles ───────────────────────────────────────────
@@ -110,10 +111,6 @@ class _RegisterScreenState extends State<RegisterScreen>
               SnackBar(
                 content: Text(state.message),
                 backgroundColor: AppColors.error,
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                ),
               ),
             );
           }
@@ -122,77 +119,9 @@ class _RegisterScreenState extends State<RegisterScreen>
           final isLoading = state is AuthLoading;
 
           return Scaffold(
-            backgroundColor: AppColors.background,
+            appBar: AppBar(title: const Text('Crear cuenta')),
             body: CustomScrollView(
               slivers: [
-                // ── Header ──────────────────────────────────────────────────
-                SliverAppBar(
-                  expandedHeight: 200,
-                  pinned: true,
-                  backgroundColor: AppColors.primary,
-                  leading: IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new,
-                        color: Colors.white),
-                    onPressed: () => context.pop(),
-                  ),
-                  flexibleSpace: FlexibleSpaceBar(
-                    background: Container(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            AppColors.primaryDark,
-                            AppColors.primary,
-                            AppColors.primaryLight,
-                          ],
-                        ),
-                      ),
-                      child: SafeArea(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const SizedBox(height: 24),
-                            Container(
-                              width: 64,
-                              height: 64,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.2),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.person_add_outlined,
-                                color: Colors.white,
-                                size: 32,
-                              ),
-                            )
-                                .animate()
-                                .scale(duration: 400.ms, curve: Curves.elasticOut),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'Crear cuenta',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 24,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.5,
-                              ),
-                            ).animate().fadeIn(delay: 200.ms),
-                            const Text(
-                              'Trasteos Express',
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 13,
-                                letterSpacing: 2,
-                              ),
-                            ).animate().fadeIn(delay: 300.ms),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
                 // ── Cuerpo ───────────────────────────────────────────────────
                 SliverToBoxAdapter(
                   child: Form(
@@ -302,60 +231,17 @@ class _RegisterScreenState extends State<RegisterScreen>
                           const SizedBox(height: AppSpacing.lg),
 
                           // ── Botón ──────────────────────────────────────
-                          SizedBox(
-                            height: 54,
-                            child: ElevatedButton(
-                              onPressed: isLoading ? null : () => _submit(context),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                      AppSpacing.radiusMd),
-                                ),
-                              ),
-                              child: isLoading
-                                  ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(
-                                        color: Colors.white,
-                                        strokeWidth: 2.5,
-                                      ),
-                                    )
-                                  : Text(
-                                      _isDriver
-                                          ? 'REGISTRARME COMO CONDUCTOR'
-                                          : 'CREAR CUENTA',
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.5,
-                                      ),
-                                    ),
-                            ),
-                          ).animate().fadeIn(delay: 100.ms),
-
-                          const SizedBox(height: AppSpacing.md),
+                          AppButton(
+                            label: _isDriver ? 'Registrarme como conductor' : 'Crear cuenta',
+                            isLoading: isLoading,
+                            onPressed: () => _submit(context),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
 
                           // ── Link a login ───────────────────────────────
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Text(
-                                '¿Ya tienes cuenta? ',
-                                style: TextStyle(color: AppColors.textSecondary),
-                              ),
-                              GestureDetector(
-                                onTap: () => context.go('/login'),
-                                child: const Text(
-                                  'Inicia sesión',
-                                  style: TextStyle(
-                                    color: AppColors.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          TextButton(
+                            onPressed: () => context.go('/login'),
+                            child: const Text('¿Ya tienes cuenta? Inicia sesión'),
                           ),
                           const SizedBox(height: AppSpacing.xxl),
                         ],
@@ -390,23 +276,13 @@ class _RoleTab extends StatelessWidget {
         controller: controller,
         indicator: BoxDecoration(
           color: AppColors.primary,
-          borderRadius: BorderRadius.circular(10),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.4),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
         ),
         indicatorSize: TabBarIndicatorSize.tab,
         dividerColor: Colors.transparent,
         labelColor: Colors.white,
-        unselectedLabelColor: AppColors.textTertiary,
-        labelStyle: const TextStyle(
-          fontWeight: FontWeight.w700,
-          fontSize: 14,
-        ),
+        unselectedLabelColor: AppColors.textSecondary,
+        labelStyle: Theme.of(context).textTheme.titleSmall,
         tabs: const [
           Tab(
             icon: Icon(Icons.person_outline, size: 20),
@@ -435,17 +311,9 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 16, color: AppColors.primary),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: const TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
-            color: AppColors.textSecondary,
-            letterSpacing: 0.3,
-          ),
-        ),
+        Icon(icon, size: 20, color: AppColors.primary),
+        const SizedBox(width: AppSpacing.sm),
+        Text(label, style: Theme.of(context).textTheme.titleMedium),
       ],
     );
   }
@@ -472,8 +340,8 @@ class _Field extends StatelessWidget {
       controller: controller,
       keyboardType: keyboardType,
       decoration: InputDecoration(
-        hintText: hint,
-        prefixIcon: Icon(icon, color: AppColors.textTertiary, size: 20),
+        labelText: hint,
+        prefixIcon: Icon(icon, size: 20),
       ),
       validator: validator,
     );
@@ -501,15 +369,14 @@ class _PasswordField extends StatelessWidget {
       controller: controller,
       obscureText: obscure,
       decoration: InputDecoration(
-        hintText: hint,
-        prefixIcon:
-            const Icon(Icons.lock_outlined, color: AppColors.textTertiary, size: 20),
+        labelText: hint,
+        prefixIcon: const Icon(Icons.lock_outlined, size: 20),
         suffixIcon: IconButton(
           icon: Icon(
             obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-            color: AppColors.textTertiary,
             size: 20,
           ),
+          tooltip: obscure ? 'Mostrar contraseña' : 'Ocultar contraseña',
           onPressed: onToggle,
         ),
       ),
@@ -549,7 +416,8 @@ class _DriverFields extends StatelessWidget {
 
         // Tipo de vehículo
         Wrap(
-          spacing: 8,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
           children: _vehicleTypes.map((v) {
             final selected = v.$1 == vehicleType;
             return GestureDetector(
@@ -559,8 +427,8 @@ class _DriverFields extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: selected
-                      ? AppColors.primary.withValues(alpha: 0.1)
-                      : AppColors.surfaceVariant,
+                      ? AppColors.primarySoft
+                      : AppColors.surface,
                   borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                   border: Border.all(
                     color: selected ? AppColors.primary : AppColors.border,
@@ -578,11 +446,9 @@ class _DriverFields extends StatelessWidget {
                     const SizedBox(width: 6),
                     Text(
                       v.$2,
-                      style: TextStyle(
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
-                        color: selected ? AppColors.primary : AppColors.textSecondary,
-                        fontSize: 13,
-                      ),
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            color: selected ? AppColors.primary : AppColors.textSecondary,
+                          ),
                     ),
                   ],
                 ),

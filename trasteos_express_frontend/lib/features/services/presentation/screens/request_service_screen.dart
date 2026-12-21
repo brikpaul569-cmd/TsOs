@@ -8,6 +8,9 @@ import '../../../../core/di/injection_container.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/route_points.dart';
 
 /// Pantalla paso a paso para solicitar un trasteo.
 ///
@@ -180,7 +183,6 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           const SnackBar(
             content: Text(
               'Buscando el mejor conductor para ti...',
-              style: TextStyle(fontWeight: FontWeight.bold),
             ),
             backgroundColor: AppColors.primary,
             behavior: SnackBarBehavior.floating,
@@ -205,21 +207,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-        iconTheme: const IconThemeData(color: AppColors.textPrimary),
-        title: const Text(
-          'Solicitar Trasteo',
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontWeight: FontWeight.w800,
-            fontSize: 22,
-          ),
-        ),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: const Text('Solicitar trasteo')),
       body: Theme(
         data: Theme.of(context).copyWith(
           colorScheme: const ColorScheme.light(primary: AppColors.primary),
@@ -233,25 +221,22 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                 margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.red.shade200),
+                  color: AppColors.error.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline, color: Colors.red.shade700),
+                    const Icon(Icons.error_outline, color: AppColors.error),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         _errorMessage!,
-                        style: TextStyle(
-                          color: Colors.red.shade800,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(color: AppColors.error),
                       ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close, size: 18),
+                      tooltip: 'Cerrar aviso',
                       onPressed: () =>
                           setState(() => _errorMessage = null),
                     ),
@@ -266,68 +251,18 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                 controlsBuilder: (context, details) {
                   return Padding(
                     padding: const EdgeInsets.only(top: 24.0),
-                    child: Row(
+                    child: Column(
                       children: [
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed:
-                                _isLoading ? null : details.onStepContinue,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              disabledBackgroundColor:
-                                  AppColors.primary.withValues(alpha: 0.5),
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              elevation: 4,
-                            ),
-                            child: _isLoading
-                                ? const SizedBox(
-                                    height: 20,
-                                    width: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(
-                                    _currentStep == 2
-                                        ? 'CONFIRMAR Y SOLICITAR'
-                                        : 'CONTINUAR',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                          ),
+                        AppButton(
+                          label: _currentStep == 2 ? 'Confirmar y solicitar' : 'Continuar',
+                          isLoading: _isLoading,
+                          onPressed: details.onStepContinue,
                         ),
-                        if (_currentStep > 0) ...[
-                          const SizedBox(width: 16),
+                        if (_currentStep > 0)
                           TextButton(
-                            onPressed: _isLoading
-                                ? null
-                                : details.onStepCancel,
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 16,
-                                horizontal: 24,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: const Text(
-                              'ATRÁS',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
+                            onPressed: _isLoading ? null : details.onStepCancel,
+                            child: const Text('Atrás'),
                           ),
-                        ],
                       ],
                     ),
                   );
@@ -356,13 +291,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                 },
                 steps: [
                   Step(
-                    title: const Text(
-                      'Ruta y Detalles',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                      ),
-                    ),
+                    title: Text('Ruta y vehículo', style: Theme.of(context).textTheme.titleMedium),
                     subtitle: const Text('¿De dónde a dónde vamos?'),
                     isActive: _currentStep >= 0,
                     state: _currentStep > 0
@@ -372,13 +301,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                         _buildStep1().animate().fadeIn().slideY(begin: 0.1),
                   ),
                   Step(
-                    title: const Text(
-                      'Inventario',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                      ),
-                    ),
+                    title: Text('Inventario', style: Theme.of(context).textTheme.titleMedium),
                     subtitle: const Text('¿Qué vamos a llevar?'),
                     isActive: _currentStep >= 1,
                     state: _currentStep > 1
@@ -388,13 +311,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                         _buildStep2().animate().fadeIn().slideY(begin: 0.1),
                   ),
                   Step(
-                    title: const Text(
-                      'Resumen y Cotización',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                      ),
-                    ),
+                    title: Text('Resumen y precio', style: Theme.of(context).textTheme.titleMedium),
                     isActive: _currentStep >= 2,
                     content:
                         _buildStep3().animate().fadeIn().slideY(begin: 0.1),
@@ -412,30 +329,17 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   Widget _buildStep1() {
     return Column(
       children: [
-        const SizedBox(height: 16),
-        _buildTextField(
-          _originController,
-          'Dirección de Origen',
-          Icons.location_on_outlined,
-          readOnly: true,
-        ),
-        const SizedBox(height: 16),
-        _buildTextField(
-          _destController,
-          'Dirección de Destino',
-          Icons.flag_outlined,
-          readOnly: true,
-        ),
-        const SizedBox(height: 24),
+        AppCard(child: RoutePoints(origin: _originController.text, destination: _destController.text)),
+        const SizedBox(height: AppSpacing.md),
         DropdownButtonFormField<String>(
           isExpanded: true,
           initialValue: _vehicleType,
           decoration: _inputDecoration(
-            'Tipo de Vehículo',
+            'Tamaño del vehículo',
             Icons.local_shipping_outlined,
           ),
-          dropdownColor: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          dropdownColor: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           items: const [
             DropdownMenuItem(
               value: 'SMALL',
@@ -457,11 +361,11 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           isExpanded: true,
           initialValue: _helpersCount,
           decoration: _inputDecoration(
-            'Ayudantes de Carga',
+            'Ayudantes de carga',
             Icons.people_outline,
           ),
-          dropdownColor: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          dropdownColor: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
           items: [
             const DropdownMenuItem(
               value: 0,
@@ -484,30 +388,18 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
 
   // ── STEP 2: Inventario ─────────────────────────────────────
   Widget _buildStep2() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(16),
+    return AppCard(
       child: Column(
         children: [
           _buildCounterRow(
-            'Habitaciones a mudar',
+            'Habitaciones',
             _rooms,
             (val) => setState(() => _rooms = val),
             Icons.bed_outlined,
           ),
           const Divider(height: 32),
           _buildCounterRow(
-            'Cajas Estimadas',
+            'Cajas',
             _boxes,
             (val) => setState(() => _boxes = val),
             Icons.inventory_2_outlined,
@@ -517,11 +409,9 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             contentPadding: EdgeInsets.zero,
             title: const Text(
               '¿Tiene objetos muy frágiles?',
-              style: TextStyle(fontWeight: FontWeight.bold),
             ),
             subtitle: const Text('Cristalería, pantallas grandes, arte.'),
             value: _hasFragile,
-            activeThumbColor: AppColors.primary,
             onChanged: (v) => setState(() => _hasFragile = v),
             secondary: const Icon(
               Icons.wine_bar_outlined,
@@ -543,13 +433,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             children: [
               CircularProgressIndicator(color: AppColors.primary),
               SizedBox(height: 16),
-              Text(
-                'Calculando la mejor tarifa...',
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+              Text('Calculando la tarifa…'),
             ],
           ),
         ),
@@ -567,91 +451,30 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     final helpersCount = q['helpersCount'] ?? 0;
     final helperFare = q['helperFare'] ?? 0;
 
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primary, AppColors.primary.withValues(alpha: 0.8)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.3),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(24),
+    final text = Theme.of(context).textTheme;
+    return AppCard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Total Estimado',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
+          Text('Total estimado', style: text.bodyMedium),
+          Text('${formatCop(estimatedPrice as num)} COP', style: text.displaySmall),
+          const SizedBox(height: AppSpacing.md),
+          const Divider(),
+          const SizedBox(height: AppSpacing.md),
+          _summaryRow(Icons.route_outlined, 'Distancia', '$distanceInKm km'),
+          _summaryRow(Icons.schedule_outlined, 'Tiempo estimado', '$estimatedMinutes min'),
+          _summaryRow(Icons.paid_outlined, 'Tarifa base', formatCop(baseFare as num)),
+          _summaryRow(
+            Icons.group_outlined,
+            'Ayudantes',
+            helpersCount == 0 ? 'Ninguno' : '$helpersCount × ${formatCop(helperFare as num)}',
           ),
-          const SizedBox(height: 8),
-          Text(
-            '${formatCop(estimatedPrice as num)} COP',
-            style: const TextStyle(
-              fontSize: 40,
-              fontWeight: FontWeight.w900,
-              color: Colors.white,
-              letterSpacing: -1,
-            ),
-          ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              children: [
-                _summaryRow(
-                  Icons.route_outlined,
-                  'Distancia',
-                  '$distanceInKm km',
-                ),
-                const SizedBox(height: 12),
-                _summaryRow(
-                  Icons.schedule_outlined,
-                  'Tiempo Estimado',
-                  '$estimatedMinutes min',
-                ),
-                const SizedBox(height: 12),
-                _summaryRow(
-                  Icons.paid_outlined,
-                  'Tarifa Base',
-                  formatCop(baseFare as num),
-                ),
-                const SizedBox(height: 12),
-                _summaryRow(
-                  Icons.group_outlined,
-                  'Ayudantes',
-                  '$helpersCount (× ${formatCop(helperFare as num)})',
-                ),
-                if (peakHourSurcharge > 0) ...[
-                  const SizedBox(height: 12),
-                  _summaryRow(
-                    Icons.trending_up_outlined,
-                    'Hora Pico',
-                    '+ ${formatCop(peakHourSurcharge as num)}',
-                  ),
-                ],
-                const SizedBox(height: 12),
-                _summaryRow(
-                  Icons.inventory_2_outlined,
-                  'Inventario',
-                  '$_rooms Hab, $_boxes Cajas',
-                ),
-              ],
-            ),
+          if (peakHourSurcharge > 0)
+            _summaryRow(Icons.trending_up_outlined, 'Hora pico', '+ ${formatCop(peakHourSurcharge as num)}'),
+          _summaryRow(
+            Icons.inventory_2_outlined,
+            'Inventario',
+            '$_rooms ${_rooms == 1 ? 'habitación' : 'habitaciones'}, $_boxes ${_boxes == 1 ? 'caja' : 'cajas'}',
           ),
         ],
       ),
@@ -661,24 +484,18 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   // ── Widgets auxiliares ─────────────────────────────────────
 
   Widget _summaryRow(IconData icon, String label, String value) {
-    return Row(
-      children: [
-        Icon(icon, color: Colors.white70, size: 20),
-        const SizedBox(width: 12),
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white70, fontSize: 15),
-        ),
-        const Spacer(),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-          ),
-        ),
-      ],
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Icon(icon, color: AppColors.textTertiary, size: 20),
+          const SizedBox(width: 12),
+          Text(label, style: text.bodyMedium),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(child: Text(value, textAlign: TextAlign.end, style: text.titleSmall)),
+        ],
+      ),
     );
   }
 
@@ -691,84 +508,26 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     return Row(
       children: [
         Icon(icon, color: AppColors.primary),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
-            ),
-          ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(child: Text(label, style: Theme.of(context).textTheme.titleSmall)),
+        IconButton(
+          icon: const Icon(Icons.remove_circle_outline),
+          tooltip: 'Quitar: $label',
+          onPressed: value > 0 ? () => onChanged(value - 1) : null,
         ),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.background,
-            borderRadius: BorderRadius.circular(30),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                icon: const Icon(Icons.remove, color: AppColors.textSecondary),
-                onPressed: value > 0 ? () => onChanged(value - 1) : null,
-              ),
-              SizedBox(
-                width: 30,
-                child: Text(
-                  '$value',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.add, color: AppColors.primary),
-                onPressed: () => onChanged(value + 1),
-              ),
-            ],
-          ),
+        SizedBox(
+          width: 32,
+          child: Text('$value', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        IconButton(
+          icon: const Icon(Icons.add_circle_outline, color: AppColors.primary),
+          tooltip: 'Agregar: $label',
+          onPressed: () => onChanged(value + 1),
         ),
       ],
     );
   }
 
-  Widget _buildTextField(
-    TextEditingController controller,
-    String label,
-    IconData icon, {
-    bool readOnly = false,
-  }) {
-    return TextField(
-      controller: controller,
-      readOnly: readOnly,
-      decoration: _inputDecoration(label, icon).copyWith(
-        suffixIcon: readOnly
-            ? const Icon(Icons.lock_outline, size: 18, color: AppColors.textSecondary)
-            : null,
-      ),
-    );
-  }
-
-  InputDecoration _inputDecoration(String label, IconData icon) {
-    return InputDecoration(
-      labelText: label,
-      prefixIcon: Icon(icon, color: AppColors.primary),
-      filled: true,
-      fillColor: Colors.white,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: Colors.grey.shade200),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.primary, width: 2),
-      ),
-    );
-  }
+  InputDecoration _inputDecoration(String label, IconData icon) =>
+      InputDecoration(labelText: label, prefixIcon: Icon(icon, color: AppColors.primary));
 }

@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
+import '../../../../core/widgets/app_badge.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../cubit/auth_cubit.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -70,36 +72,24 @@ class _LoginScreenState extends State<LoginScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const SizedBox(height: AppSpacing.xxl),
-                      // Logo / Título cinematic
-                      Center(
-                        child: Text(
-                          'TRASTEOS',
-                          style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                                color: AppColors.primary,
-                                letterSpacing: 2,
-                              ),
-                        ),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: AppBadge.icon(Icons.local_shipping, size: 64),
                       ),
-                      Center(
-                        child: Text(
-                          'EXPRESS',
-                          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                                fontWeight: FontWeight.w300,
-                                letterSpacing: 8,
-                              ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.xxl),
+                      const SizedBox(height: AppSpacing.lg),
+                      Text('Trasteos Express', style: Theme.of(context).textTheme.headlineMedium),
+                      const SizedBox(height: AppSpacing.xs),
                       Text(
-                        'Iniciar Sesión',
-                        style: Theme.of(context).textTheme.titleLarge,
+                        'Ingresa para pedir o realizar un trasteo.',
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: AppColors.textSecondary),
                       ),
+                      const SizedBox(height: AppSpacing.xl),
                       const SizedBox(height: AppSpacing.md),
                       TextFormField(
                         controller: _emailController,
                         decoration: const InputDecoration(
-                          hintText: 'Correo electrónico',
-                          prefixIcon: Icon(Icons.email_outlined, color: AppColors.textTertiary),
+                          labelText: 'Correo electrónico',
+                          prefixIcon: Icon(Icons.email_outlined),
                         ),
                         keyboardType: TextInputType.emailAddress,
                         validator: (value) {
@@ -113,8 +103,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         controller: _passwordController,
                         decoration: const InputDecoration(
-                          hintText: 'Contraseña',
-                          prefixIcon: Icon(Icons.lock_outlined, color: AppColors.textTertiary),
+                          labelText: 'Contraseña',
+                          prefixIcon: Icon(Icons.lock_outlined),
                         ),
                         obscureText: true,
                         validator: (value) {
@@ -125,26 +115,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         },
                       ),
                       const SizedBox(height: AppSpacing.lg),
-                      ElevatedButton(
-                        onPressed: () => _submit(context),
-                        child: const Text('INGRESAR'),
-                      ),
+                      AppButton(label: 'Ingresar', onPressed: () => _submit(context)),
                       const SizedBox(height: AppSpacing.lg),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Text('¿No tienes cuenta? '),
-                          GestureDetector(
-                            onTap: () => context.push('/register'),
-                            child: const Text(
-                              'Regístrate',
-                              style: TextStyle(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
+                      TextButton(
+                        onPressed: () => context.push('/register'),
+                        child: const Text('¿No tienes cuenta? Regístrate'),
                       ),
                     ],
                   ),

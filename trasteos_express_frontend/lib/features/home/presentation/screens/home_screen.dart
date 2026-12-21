@@ -5,6 +5,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
+import '../../../../core/widgets/app_badge.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_card.dart';
+import '../../../../core/utils/vehicle_label.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
 import '../../../maps/presentation/cubit/map_cubit.dart';
@@ -89,33 +93,34 @@ class _DriverHomeScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            expandedHeight: 220,
-            pinned: true,
-            backgroundColor: AppColors.primary,
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.logout, color: Colors.white),
-                tooltip: 'Cerrar sesión',
-                onPressed: () => context.read<AuthCubit>().logout(),
+      appBar: AppBar(
+        toolbarHeight: 72,
+        title: Row(
+          children: [
+            AppBadge.initial(user.name),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Hola, ${user.name.split(' ').first}', overflow: TextOverflow.ellipsis),
+                  Text('Conductor', style: Theme.of(context).textTheme.bodySmall),
+                ],
               ),
-            ],
-            flexibleSpace: FlexibleSpaceBar(
-              background: _HeaderBackground(user: user),
             ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
-                _DriverContent(user: user),
-              ]),
-            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            tooltip: 'Cerrar sesión',
+            onPressed: () => context.read<AuthCubit>().logout(),
           ),
         ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: _DriverContent(user: user),
       ),
     );
   }
@@ -143,11 +148,8 @@ class _ClientHomeScaffold extends StatelessWidget {
                   Expanded(
                     child: Text(
                       'Hola, ${user.name.split(' ').first}',
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        shadows: [Shadow(color: Colors.white, blurRadius: 8)],
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        shadows: const [Shadow(color: Colors.white, blurRadius: 8)],
                       ),
                     ),
                   ),
@@ -189,172 +191,34 @@ class _ClientFloatingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      elevation: 12,
-      shadowColor: Colors.black26,
-      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              '¿A dónde vamos?',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 18,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            const MapSearchBar(
-              hintText: 'Dirección de recogida',
-              isOrigin: true,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            const MapSearchBar(
-              hintText: 'Dirección de entrega',
-              isOrigin: false,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            FilledButton.icon(
-              onPressed: () {
-                final mapState = context.read<MapCubit>().state;
-                context.push('/request-service', extra: {
-                  'origin': mapState.origin,
-                  'destination': mapState.destination,
-                  'originAddress': mapState.originAddress,
-                  'destinationAddress': mapState.destinationAddress,
-                });
-              },
-              icon: const Icon(Icons.local_shipping_outlined),
-              label: const Text('Solicitar trasteo'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                ),
-              ),
-            ),
-          ],
-        ),
+    return AppCard(
+      floating: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('¿A dónde vamos?', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          const MapSearchBar(hintText: 'Dirección de recogida', isOrigin: true),
+          const SizedBox(height: AppSpacing.sm),
+          const MapSearchBar(hintText: 'Dirección de entrega', isOrigin: false),
+          const SizedBox(height: AppSpacing.md),
+          AppButton(
+            label: 'Solicitar trasteo',
+            icon: Icons.local_shipping_outlined,
+            onPressed: () {
+              final mapState = context.read<MapCubit>().state;
+              context.push('/request-service', extra: {
+                'origin': mapState.origin,
+                'destination': mapState.destination,
+                'originAddress': mapState.originAddress,
+                'destinationAddress': mapState.destinationAddress,
+              });
+            },
+          ),
+        ],
       ),
     ).animate().fadeIn(delay: 200.ms).slideY(begin: 0.15);
-  }
-}
-
-// ─── Header ───────────────────────────────────────────────────────────────────
-
-class _HeaderBackground extends StatelessWidget {
-  final UserEntity user;
-  const _HeaderBackground({required this.user});
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = user.name.isNotEmpty ? user.name[0].toUpperCase() : '?';
-    final isDriver = user.isDriver;
-
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primaryDark, AppColors.primary, AppColors.primaryLight],
-        ),
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.lg, vertical: AppSpacing.md),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  // Avatar
-                  Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.25),
-                      shape: BoxShape.circle,
-                      border:
-                          Border.all(color: Colors.white.withValues(alpha: 0.5), width: 2),
-                    ),
-                    child: Center(
-                      child: Text(
-                        initial,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ).animate().scale(duration: 400.ms, curve: Curves.elasticOut),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Hola, ${user.name.split(' ').first}!',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
-                          ),
-                        ).animate().slideX(begin: 0.2, duration: 350.ms),
-                        const SizedBox(height: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius:
-                                BorderRadius.circular(AppSpacing.radiusFull),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isDriver
-                                    ? Icons.local_shipping_outlined
-                                    : Icons.person_outline,
-                                color: Colors.white,
-                                size: 13,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                isDriver ? 'Conductor' : 'Cliente',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ).animate().fadeIn(delay: 200.ms),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -395,7 +259,7 @@ class _DriverContentState extends State<_DriverContent> {
   }
 
   void _showMessage(String message) => ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+        SnackBar(content: Text(message)),
       );
 
   Future<void> _toggleAvailability(bool nextValue) async {
@@ -426,34 +290,11 @@ class _DriverContentState extends State<_DriverContent> {
   Widget build(BuildContext context) {
     final authState = context.watch<AuthCubit>().state;
     final user = authState is Authenticated ? authState.user : widget.user;
-    final rating = user.rating ?? 0.0;
     final isActive = user.available ?? false;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            _StatCard(
-              icon: Icons.star_rounded,
-              label: 'Calificación',
-              value: rating > 0 ? rating.toStringAsFixed(1) : '—',
-              color: AppColors.warning,
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: _StatCard(
-                icon: Icons.local_shipping_outlined,
-                label: 'Vehículo',
-                value: user.vehicleType ?? '—',
-                color: AppColors.info,
-              ),
-            ),
-          ],
-        ).animate().fadeIn(delay: 100.ms),
-
-        const SizedBox(height: AppSpacing.lg),
-
         _AvailabilityCard(
           isActive: isActive,
           isLoading: _isUpdatingAvailability,
@@ -463,105 +304,29 @@ class _DriverContentState extends State<_DriverContent> {
         ValueListenableBuilder<bool>(
           valueListenable: _location.isFailing,
           builder: (_, failing, _) => failing
-              ? const Card(
-                  child: ListTile(
-                    leading: Icon(Icons.location_off, color: AppColors.error),
-                    title: Text('No estamos recibiendo tu ubicación'),
-                    subtitle: Text('Revisa el GPS y tu conexión para seguir recibiendo solicitudes.'),
+              ? const Padding(
+                  padding: EdgeInsets.only(top: AppSpacing.md),
+                  child: Card(
+                    child: ListTile(
+                      leading: Icon(Icons.location_off, color: AppColors.error),
+                      title: Text('No estamos recibiendo tu ubicación'),
+                      subtitle: Text('Revisa el GPS y tu conexión para seguir recibiendo solicitudes.'),
+                    ),
                   ),
                 )
               : const SizedBox.shrink(),
         ),
 
-        const SizedBox(height: AppSpacing.sm),
-
-        // Info del vehículo
-        if (user.vehicle != null || user.vehiclePlate != null)
-          _VehicleCard(user: user).animate().fadeIn(delay: 250.ms),
-
-        const SizedBox(height: AppSpacing.sm),
-
+        const SizedBox(height: AppSpacing.md),
+        _VehicleCard(user: user),
+        const SizedBox(height: AppSpacing.md),
         const TripsSection(showHistory: true),
       ],
     );
   }
 }
 
-// ─── Widgets compartidos ──────────────────────────────────────────────────────
-
-class _StatCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
-
-  const _StatCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 18,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textTertiary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+// ─── Tarjetas del conductor ───────────────────────────────────────────────────
 
 class _AvailabilityCard extends StatelessWidget {
   final bool isActive;
@@ -576,77 +341,21 @@ class _AvailabilityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isActive
-              ? [const Color(0xFF2B8A3E), const Color(0xFF37B24D)]
-              : [AppColors.surfaceVariant, AppColors.surfaceVariant],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    final text = Theme.of(context).textTheme;
+    return AppCard(
+      color: isActive ? AppColors.primarySoft : AppColors.surface,
+      padding: EdgeInsets.zero,
+      child: SwitchListTile(
+        value: isActive,
+        onChanged: isLoading ? null : onChanged,
+        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        title: Text(isActive ? 'Disponible' : 'No disponible', style: text.titleLarge),
+        subtitle: Text(
+          isActive ? 'Estás recibiendo solicitudes' : 'Actívate para recibir servicios',
+          style: text.bodyMedium,
         ),
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        boxShadow: [
-          BoxShadow(
-            color: (isActive ? AppColors.success : Colors.black).withValues(alpha: 0.1),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
-      child: Row(
-        children: [
-          AnimatedContainer(
-            duration: 300.ms,
-            width: 14,
-            height: 14,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: isActive ? Colors.white : AppColors.textTertiary,
-              boxShadow: isActive
-                  ? [BoxShadow(color: Colors.white.withValues(alpha: 0.6), blurRadius: 6)]
-                  : [],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isActive ? 'Disponible' : 'No disponible',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                    color: isActive ? Colors.white : AppColors.textSecondary,
-                  ),
-                ),
-                Text(
-                  isActive
-                      ? 'Estás recibiendo solicitudes'
-                      : 'Actívate para recibir servicios',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isActive
-                        ? Colors.white.withValues(alpha: 0.8)
-                        : AppColors.textTertiary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Switch(
-            value: isActive,
-            activeThumbColor: Colors.white,
-            activeTrackColor: Colors.white.withValues(alpha: 0.3),
-            inactiveThumbColor: AppColors.textTertiary,
-            inactiveTrackColor: AppColors.border,
-            onChanged: isLoading ? null : onChanged,
-          ),
-        ],
-      ),
-    ).animate().fadeIn(delay: 150.ms).slideY(begin: 0.1);
+    );
   }
 }
 
@@ -656,78 +365,44 @@ class _VehicleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final plate = user.vehicle?.plate ?? user.vehiclePlate ?? '—';
-    final brand = user.vehicle?.brand ?? user.vehicleBrand ?? '—';
-    final model = user.vehicle?.model ?? '—';
+    final text = Theme.of(context).textTheme;
+    final name = [user.vehicle?.brand ?? user.vehicleBrand, user.vehicle?.model].nonNulls.join(' ');
+    final plate = user.vehicle?.plate ?? user.vehiclePlate;
+    final rating = user.rating ?? 0;
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        border: Border.all(color: AppColors.border),
-      ),
+    return AppCard(
       child: Row(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: AppColors.info.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-            ),
-            child: const Icon(Icons.local_shipping_outlined,
-                color: AppColors.info, size: 24),
-          ),
-          const SizedBox(width: AppSpacing.md),
+          const AppBadge.icon(Icons.local_shipping_outlined),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '$brand $model',
+                  name.isEmpty ? 'Tu vehículo' : name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    color: AppColors.textPrimary,
-                  ),
+                  style: text.titleMedium,
                 ),
-                Text(
-                  'Placa: $plate',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textTertiary,
-                  ),
-                ),
+                Text([plate, vehicleLabel(user.vehicleType)].nonNulls.join(' · '), style: text.bodySmall),
               ],
             ),
           ),
-          Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: AppColors.info.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-              ),
-              child: Text(
-                user.vehicleType ?? '—',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.info,
-                ),
+          if (rating > 0)
+            Semantics(
+              label: 'Calificación ${rating.toStringAsFixed(1)}',
+              excludeSemantics: true,
+              child: Row(
+                children: [
+                  const Icon(Icons.star_rounded, color: AppColors.warning, size: 20),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(rating.toStringAsFixed(1), style: text.titleMedium),
+                ],
               ),
             ),
-          ),
         ],
       ),
     );
   }
 }
-

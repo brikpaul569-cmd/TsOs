@@ -48,22 +48,15 @@ class _MapSearchBarState extends State<MapSearchBar> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Card(
-          elevation: 4,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          child: TextField(
-            controller: _controller,
-            onChanged:
-                (val) =>
-                    context.read<MapCubit>().onSearchTextChanged(val, isOrigin: widget.isOrigin),
-            decoration: InputDecoration(
-              hintText: widget.hintText,
-              prefixIcon: Icon(
-                widget.isOrigin ? Icons.trip_origin : Icons.location_on,
-                color: AppColors.primary,
-              ),
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 15),
+        TextField(
+          controller: _controller,
+          onChanged: (val) =>
+              context.read<MapCubit>().onSearchTextChanged(val, isOrigin: widget.isOrigin),
+          decoration: InputDecoration(
+            hintText: widget.hintText,
+            prefixIcon: Icon(
+              widget.isOrigin ? Icons.trip_origin : Icons.location_on,
+              color: AppColors.primary,
             ),
           ),
         ),
@@ -75,10 +68,6 @@ class _MapSearchBarState extends State<MapSearchBar> {
 
             return Card(
               margin: const EdgeInsets.only(top: 4),
-              color: Colors.white,
-              elevation: 4,
-              clipBehavior: Clip.antiAlias,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               // Bounded: an unbounded list overflows the card once the keyboard opens.
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 200),

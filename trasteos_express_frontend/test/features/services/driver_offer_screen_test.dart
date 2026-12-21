@@ -34,8 +34,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(tester.takeException(), isNull);
-    expect(find.text('ACEPTAR').hitTestable(), findsOneWidget);
-    expect(find.text('RECHAZAR').hitTestable(), findsOneWidget);
+    expect(find.text('Aceptar').hitTestable(), findsOneWidget);
+    expect(find.text('Rechazar').hitTestable(), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });
