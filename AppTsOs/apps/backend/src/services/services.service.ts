@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -25,7 +26,6 @@ import { CreateServiceDto } from './dto/create-service.dto';
 import { QuoteServiceDto } from './dto/quote-service.dto';
 import { SearchDriversDto } from './dto/search-drivers.dto';
 import { UpdateServiceStatusDto } from './dto/update-service-status.dto';
-import { AssignDriverDto } from './dto/assign-driver.dto';
 import { User } from '../users/schemas/user.schema';
 import { ServicesGateway } from './services.gateway';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -39,6 +39,16 @@ const DRIVER_SETTABLE_STATUSES: ServiceStatus[] = [
   ServiceStatus.UNLOADING,
   ServiceStatus.COMPLETED,
   ServiceStatus.CANCELLED,
+];
+
+/** A driver is on a trip, and therefore not available, while a service is in one of these. */
+const ACTIVE_TRIP_STATUSES: ServiceStatus[] = [
+  ServiceStatus.DRIVER_ASSIGNED,
+  ServiceStatus.DRIVER_ACCEPTED,
+  ServiceStatus.DRIVER_ARRIVED,
+  ServiceStatus.LOADING,
+  ServiceStatus.IN_TRANSIT,
+  ServiceStatus.UNLOADING,
 ];
 
 @Injectable()
@@ -65,7 +75,12 @@ export class ServicesService implements OnModuleInit {
   // inicio (ej: cold start de Render tras un reinicio durante una búsqueda).
   // ──────────────────────────────────────────────────────────────────────────
   async onModuleInit(): Promise<void> {
-    await this.reconcileStaleSearches();
+    // Best effort: a database hiccup at boot must not prevent startup, the cron retries.
+    try {
+      await this.reconcileStaleSearches();
+    } catch (err) {
+      this.logger.warn(`[reconcile] skipped at startup: ${(err as Error).message}`);
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -88,8 +103,14 @@ export class ServicesService implements OnModuleInit {
   }
 
   async create(userId: string, createServiceDto: CreateServiceDto): Promise<Service> {
-    const service = await this.serviceModel.create({ ...createServiceDto, userId });
-    return service;
+    // The client's totalPrice is never trusted; the fare is always computed here.
+    const { estimatedPrice } = await this.quote({
+      origin: createServiceDto.origin,
+      destination: createServiceDto.destination,
+      vehicleType: createServiceDto.vehicleType,
+      helpersCount: createServiceDto.helpersCount ?? 0,
+    });
+    return this.serviceModel.create({ ...createServiceDto, totalPrice: estimatedPrice, userId });
   }
 
   async quote(quoteServiceDto: QuoteServiceDto): Promise<QuoteResponse> {
@@ -155,6 +176,13 @@ export class ServicesService implements OnModuleInit {
     return service;
   }
 
+  /** Service plus the contact data of its driver, for the tracking screen. */
+  async getServiceDetails(id: string, actor: AuthenticatedUser) {
+    const service = await this.findOneForUser(id, actor);
+    const driver = service.driverId ? await this.getDriverSummary(service.driverId) : null;
+    return { ...service.toObject(), driver };
+  }
+
   async updateStatus(
     id: string,
     updateServiceStatusDto: UpdateServiceStatusDto,
@@ -171,7 +199,10 @@ export class ServicesService implements OnModuleInit {
       if (updateServiceStatusDto.driverId) {
         throw new ForbiddenException('Drivers cannot change the assigned driver');
       }
-      if (!DRIVER_SETTABLE_STATUSES.includes(nextStatus)) {
+      // The only assignment step a driver owns: confirming a trip an admin gave them.
+      const confirmsAssignment =
+        currentStatus === ServiceStatus.DRIVER_ASSIGNED && nextStatus === ServiceStatus.DRIVER_ACCEPTED;
+      if (!confirmsAssignment && !DRIVER_SETTABLE_STATUSES.includes(nextStatus)) {
         throw new ForbiddenException(`Drivers cannot set status ${nextStatus}`);
       }
     }
@@ -182,12 +213,25 @@ export class ServicesService implements OnModuleInit {
       throw new BadRequestException('driverId is required when assigning a driver');
     }
 
-    if (updateServiceStatusDto.driverId) {
-      service.driverId = updateServiceStatusDto.driverId;
+    // Conditional on the status we validated, so concurrent updates cannot skip a transition.
+    const updatedService = await this.serviceModel.findOneAndUpdate(
+      { _id: id, status: service.status },
+      {
+        $set: {
+          status: nextStatus,
+          ...(updateServiceStatusDto.driverId ? { driverId: updateServiceStatusDto.driverId } : {}),
+        },
+      },
+      { new: true },
+    ).exec();
+    if (!updatedService) {
+      throw new ConflictException('The service changed in the meantime, refresh and try again');
     }
 
-    service.status = nextStatus;
-    const updatedService = await service.save();
+    const tripEnded = [ServiceStatus.COMPLETED, ServiceStatus.CANCELLED].includes(nextStatus);
+    if (tripEnded && currentStatus !== nextStatus && updatedService.driverId) {
+      await this.releaseDriver(updatedService.driverId);
+    }
 
     this.servicesGateway.broadcastServiceUpdate(id, {
       serviceId: id,
@@ -277,28 +321,19 @@ export class ServicesService implements OnModuleInit {
       throw new BadRequestException('Service must be in SEARCHING_DRIVER status to assign a driver');
     }
 
-    const driver = await this.userModel.findOne({
-      _id: driverId,
-      role: UserRole.DRIVER,
-      isActiveDriver: true,
-    }).select('_id name phone vehicle lastLocation').lean();
-
-    if (!driver) {
-      throw new NotFoundException(`Driver with id ${driverId} not found or not active`);
+    if (!Types.ObjectId.isValid(driverId) || !(await this.reserveDriver(driverId))) {
+      throw new NotFoundException(`Driver with id ${driverId} not found or not available`);
     }
 
-    service.driverId = driverId;
-    service.status = ServiceStatus.DRIVER_ASSIGNED;
-    const updatedService = await service.save();
+    const updatedService = await this.claimService(serviceId, driverId, ServiceStatus.DRIVER_ASSIGNED);
+    if (!updatedService) {
+      await this.releaseDriver(driverId);
+      throw new ConflictException('The service was taken by another driver');
+    }
 
     this.servicesGateway.broadcastDriverAssigned(serviceId, {
       serviceId,
-      driver: {
-        driverId,
-        name: driver.name,
-        phone: driver.phone,
-        vehicle: driver.vehicle,
-      },
+      driver: await this.getDriverSummary(driverId),
     });
 
     return updatedService;
@@ -314,8 +349,12 @@ export class ServicesService implements OnModuleInit {
       throw new BadRequestException('Service must be in CREATED or SEARCHING_DRIVER status to start driver search');
     }
 
-    service.status = ServiceStatus.SEARCHING_DRIVER;
-    service.assignment = {
+    if (currentStatus === ServiceStatus.SEARCHING_DRIVER) {
+      // A search is already running; a second cascade would offer the trip twice.
+      return service;
+    }
+
+    const assignment = {
       strategy: 'BATCH_NEAREST',
       batchSize: this.assignmentBatchSize,
       batchTimeoutSeconds: this.batchTimeoutMs / 1000,
@@ -327,16 +366,28 @@ export class ServicesService implements OnModuleInit {
       expiredDriverIds: [],
       startedAt: new Date(),
       expiresAt: new Date(Date.now() + this.maxAssignmentMs),
-    } as any;
+    };
 
-    const updatedService = await service.save();
+    const updatedService = await this.serviceModel.findOneAndUpdate(
+      { _id: serviceId, status: service.status },
+      { $set: { status: ServiceStatus.SEARCHING_DRIVER, assignment } },
+      { new: true },
+    ).exec();
+    if (!updatedService) {
+      // Lost the race against an identical request: the other one owns the search.
+      return this.findOne(serviceId);
+    }
     this.servicesGateway.broadcastServiceUpdate(serviceId, {
       serviceId,
       status: ServiceStatus.SEARCHING_DRIVER,
       event: 'service:searchingStarted',
     });
 
-    void this.runAssignmentCascade(serviceId);
+    // Runs in the background: an unhandled rejection here would take the whole process down.
+    // If it fails, the reconciliation cron closes the search once it expires.
+    this.runAssignmentCascade(serviceId).catch((err) =>
+      this.logger.error(`[assignment] cascade failed for ${serviceId}: ${(err as Error).message}`),
+    );
     return updatedService;
   }
 
@@ -349,10 +400,13 @@ export class ServicesService implements OnModuleInit {
     }
 
     if (!accept) {
-      await this.serviceModel.updateOne(
-        { _id: serviceId },
+      const { matchedCount } = await this.serviceModel.updateOne(
+        { _id: serviceId, 'assignment.offeredDriverIds': driverId },
         { $addToSet: { 'assignment.rejectedDriverIds': driverId } },
       );
+      if (!matchedCount) {
+        throw new ForbiddenException('This service was not offered to you');
+      }
       this.servicesGateway.broadcastServiceUpdate(serviceId, {
         serviceId,
         status: ServiceStatus.SEARCHING_DRIVER,
@@ -362,40 +416,24 @@ export class ServicesService implements OnModuleInit {
       return service;
     }
 
-    const updatedService = await this.serviceModel.findOneAndUpdate(
-      {
-        _id: serviceId,
-        status: ServiceStatus.SEARCHING_DRIVER,
-        'assignment.offeredDriverIds': driverId,
-        $or: [{ driverId: { $exists: false } }, { driverId: null }],
-      },
-      {
-        $set: {
-          driverId,
-          status: ServiceStatus.DRIVER_ACCEPTED,
-          acceptedAt: new Date(),
-        },
-      },
-      { new: true },
-    ).exec();
+    if (!service.assignment?.offeredDriverIds?.includes(driverId)) {
+      throw new ForbiddenException('This service was not offered to you');
+    }
 
+    // Reserve the driver first: it stops one driver from accepting two services at once.
+    if (!(await this.reserveDriver(driverId))) {
+      throw new BadRequestException('You are not available to take this service');
+    }
+
+    const updatedService = await this.claimService(serviceId, driverId, ServiceStatus.DRIVER_ACCEPTED);
     if (!updatedService) {
+      await this.releaseDriver(driverId);
       this.servicesGateway.broadcastDriverOfferTaken(driverId, {
         serviceId,
         status: ServiceStatus.DRIVER_ACCEPTED,
       });
       throw new BadRequestException('Offer is no longer available');
     }
-
-    await this.userModel.updateOne({ _id: driverId }, { $set: { available: false } }).exec();
-    await this.driverLocationModel.updateOne(
-      { driverId: new Types.ObjectId(driverId) },
-      { $set: { isActive: false, updatedAt: new Date() } },
-    ).exec();
-    this.servicesGateway.broadcastDriverAvailabilityChanged(driverId, {
-      driverId,
-      available: false,
-    });
 
     this.servicesGateway.broadcastDriverAccepted(serviceId, {
       serviceId,
@@ -404,33 +442,108 @@ export class ServicesService implements OnModuleInit {
     });
     this.servicesGateway.broadcastDriverAssigned(serviceId, {
       serviceId,
-      driver: { driverId },
+      driver: await this.getDriverSummary(driverId),
     });
 
     return updatedService;
   }
 
+  /** Atomically takes an approved, free driver off the market. False if they were not free. */
+  private async reserveDriver(driverId: string): Promise<boolean> {
+    const reserved = await this.userModel.findOneAndUpdate(
+      { _id: driverId, role: UserRole.DRIVER, isApproved: true, isActiveDriver: true, available: true },
+      { $set: { available: false } },
+    ).exec();
+    if (!reserved) {
+      return false;
+    }
+    await this.syncDriverAvailability(driverId, false);
+    return true;
+  }
+
+  /** Puts a driver back on the market, unless they lost approval in the meantime. */
+  private async releaseDriver(driverId: string): Promise<void> {
+    const released = await this.userModel.findOneAndUpdate(
+      { _id: driverId, role: UserRole.DRIVER, isApproved: true, isActiveDriver: true },
+      { $set: { available: true } },
+    ).exec();
+    if (released) {
+      await this.syncDriverAvailability(driverId, true);
+    }
+  }
+
+  /** Mirrors availability on the live location and tells the driver's app. */
+  private async syncDriverAvailability(driverId: string, available: boolean): Promise<void> {
+    // updatedAt is left alone: refreshing it would keep a stale position alive past its TTL.
+    await this.driverLocationModel.updateOne(
+      { driverId: new Types.ObjectId(driverId) },
+      { $set: { isActive: available } },
+    ).exec();
+    this.servicesGateway.broadcastDriverAvailabilityChanged(driverId, { driverId, available });
+  }
+
+  /** Only the first caller wins: the filter requires the service to still be unassigned. */
+  private claimService(serviceId: string, driverId: string, status: ServiceStatus) {
+    return this.serviceModel.findOneAndUpdate(
+      {
+        _id: serviceId,
+        status: ServiceStatus.SEARCHING_DRIVER,
+        $or: [{ driverId: { $exists: false } }, { driverId: null }],
+      },
+      { $set: { driverId, status, acceptedAt: new Date() } },
+      { new: true },
+    ).exec();
+  }
+
+  private async getDriverSummary(driverId: string) {
+    const driver = Types.ObjectId.isValid(driverId)
+      ? await this.userModel.findById(driverId).select('name phone vehicle').lean().exec()
+      : null;
+    return { driverId, name: driver?.name, phone: driver?.phone, vehicle: driver?.vehicle };
+  }
+
   async setDriverAvailability(userId: string, available: boolean) {
-    const driverObjectId = new Types.ObjectId(userId);
+    const driver = await this.userModel.findById(userId).select('isApproved isActiveDriver').lean().exec();
+    if (!driver) {
+      throw new NotFoundException('User not found');
+    }
+    if (available) {
+      if (!driver.isApproved || !driver.isActiveDriver) {
+        throw new ForbiddenException('Tu cuenta de conductor está pendiente de aprobación');
+      }
+      if (await this.serviceModel.exists({ driverId: userId, status: { $in: ACTIVE_TRIP_STATUSES } })) {
+        throw new ConflictException('Termina tu viaje activo antes de recibir nuevas solicitudes');
+      }
+    }
+
     const updated = await this.userModel
       .findByIdAndUpdate(userId, { $set: { available } }, { new: true })
       .select('-passwordHash')
-      .lean();
+      .lean()
+      .exec();
+    await this.syncDriverAvailability(userId, available);
+    return updated;
+  }
 
+  /** Approving enables the driver; revoking also takes them off the market. */
+  async setDriverApproval(driverId: string, approved: boolean) {
+    const updated = Types.ObjectId.isValid(driverId)
+      ? await this.userModel
+        .findOneAndUpdate(
+          { _id: driverId, role: UserRole.DRIVER },
+          { $set: { isApproved: approved, isActiveDriver: approved, ...(approved ? {} : { available: false }) } },
+          { new: true },
+        )
+        .select('-passwordHash')
+        .lean()
+        .exec()
+      : null;
     if (!updated) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException(`Driver with id ${driverId} not found`);
     }
-
-    await this.driverLocationModel.updateOne(
-      { driverId: driverObjectId },
-      { $set: { isActive: available, updatedAt: new Date() } },
-    ).exec();
-
-    this.servicesGateway.broadcastDriverAvailabilityChanged(userId, {
-      driverId: userId,
-      available,
-    });
-
+    if (!approved) {
+      await this.syncDriverAvailability(driverId, false);
+    }
     return updated;
   }
 
@@ -466,7 +579,7 @@ export class ServicesService implements OnModuleInit {
     } else {
       const activeService = await this.serviceModel.findOne({
         driverId: userId,
-        status: { $in: [ServiceStatus.DRIVER_ASSIGNED, ServiceStatus.DRIVER_ACCEPTED, ServiceStatus.IN_TRANSIT] },
+        status: { $in: ACTIVE_TRIP_STATUSES },
       }).select('_id').lean();
       if (activeService) {
         targetServiceId = activeService._id.toString();
@@ -777,7 +890,7 @@ export class ServicesService implements OnModuleInit {
         );
         url.searchParams.set('key', apiKey);
 
-        const response = await fetch(url.toString());
+        const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
         // ponytail: fetch no lanza en 4xx/5xx; verificar explícitamente.
         // ceiling: si el billing se agota, Google devuelve 200 con status!=OK y
         //          caeríamos al fallback Haversine sin aviso. Se loguea el status.

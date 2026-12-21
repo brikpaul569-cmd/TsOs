@@ -1,0 +1,348 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { getConnectionToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { Connection } from 'mongoose';
+import { AddressInfo } from 'net';
+import { io, Socket } from 'socket.io-client';
+
+/** Full client/driver loop over real HTTP, sockets and MongoDB (geo queries included). */
+describe('Trasteos API (e2e)', () => {
+  const ORIGIN = { type: 'Point', coordinates: [-74.0817, 4.6097] };
+  const DESTINATION = { type: 'Point', coordinates: [-74.0721, 4.6158] };
+  const PASSWORD = 'Password123!';
+
+  let mongo: MongoMemoryServer;
+  let app: INestApplication;
+  let db: Connection;
+  let baseUrl: string;
+  const sockets: Socket[] = [];
+
+  type Session = { token: string; id: string };
+  let client: Session;
+  let otherClient: Session;
+  let admin: Session;
+  let driverA: Session;
+  let driverB: Session;
+
+  const call = async (method: string, path: string, session?: Session, body?: unknown) => {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  };
+
+  const register = async (kind: 'user' | 'driver', email: string): Promise<Session> => {
+    const base = { name: `Test ${email}`, email, password: PASSWORD, phone: '+573001112233' };
+    const res = kind === 'user'
+      ? await call('POST', '/auth/register', undefined, base)
+      : await call('POST', '/auth/register-driver', undefined, {
+        ...base,
+        vehicle: { plate: 'ABC123', brand: 'Chevrolet', model: 'NHR' },
+        vehicleType: 'FURGON',
+      });
+    expect(res.status).toBe(201);
+    return { token: res.body.accessToken, id: res.body.userId };
+  };
+
+  const serviceBody = (extra: Record<string, unknown> = {}) => ({
+    origin: ORIGIN,
+    destination: DESTINATION,
+    originAddress: 'Calle 1',
+    destinationAddress: 'Calle 2',
+    vehicleType: 'MEDIUM',
+    helpersCount: 1,
+    inventory: {
+      rooms: 2, largeItems: [], boxesEstimated: 5,
+      hasFragileItems: false, hasStairsOrigin: false, hasStairsDestination: false,
+    },
+    ...extra,
+  });
+
+  const goOnline = async (driver: Session) => {
+    expect((await call('PATCH', '/drivers/me/availability', driver, { available: true })).status).toBe(200);
+    expect((await call('POST', '/services/driver/location', driver, { origin: ORIGIN })).status).toBe(201);
+  };
+
+  const connect = async (session: Session) => {
+    const socket = io(baseUrl, { transports: ['websocket'], auth: { token: session.token }, forceNew: true });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('connect', () => resolve());
+      socket.once('connect_error', reject);
+    });
+    return socket;
+  };
+
+  /** Creates a trip, starts the search and waits until both drivers hold the offer. */
+  const offerTrip = async () => {
+    const created = await call('POST', '/services', client, serviceBody());
+    const id: string = created.body._id;
+    expect((await call('POST', `/services/${id}/start-driver-search`, client)).status).toBe(201);
+    for (let i = 0; i < 100; i += 1) {
+      const { body } = await call('GET', `/services/${id}`, client);
+      if (body.assignment.offeredDriverIds.length === 2) return id;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('drivers never received the offer');
+  };
+
+  const respond = (id: string, driver: Session, accept = true) =>
+    call('POST', `/services/${id}/driver-response`, driver, { accept });
+
+  const setStatus = (id: string, session: Session, status: string) =>
+    call('PATCH', `/services/${id}/status`, session, { status });
+
+  beforeAll(async () => {
+    mongo = await MongoMemoryServer.create();
+    // Set before the module loads: process.env wins over the developer's .env file.
+    process.env.MONGODB_URI = mongo.getUri('trasteos-e2e');
+    process.env.JWT_SECRET = 'e2e-secret';
+    process.env.GOOGLE_MAPS_API_KEY = '';
+    process.env.AWS_S3_BUCKET = '';
+
+    const { AppModule } = await import('../src/app.module');
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.listen(0, '127.0.0.1');
+    baseUrl = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+
+    db = app.get<Connection>(getConnectionToken());
+    await db.asPromise();
+    if (db.host !== '127.0.0.1') throw new Error('Refusing to run e2e tests against a non-local database');
+    await Promise.all(Object.values(db.models).map((m) => m.init()));
+
+    client = await register('user', 'client@test.co');
+    otherClient = await register('user', 'other@test.co');
+    driverA = await register('driver', 'driver-a@test.co');
+    driverB = await register('driver', 'driver-b@test.co');
+    await register('user', 'admin@test.co');
+    await db.collection('users').updateOne({ email: 'admin@test.co' }, { $set: { role: 'ADMIN' } });
+    const login = await call('POST', '/auth/login', undefined, { email: 'admin@test.co', password: PASSWORD });
+    admin = { token: login.body.accessToken, id: login.body.userId };
+  });
+
+  afterAll(async () => {
+    sockets.forEach((s) => s.disconnect());
+    await app?.close();
+    await mongo?.stop();
+  });
+
+  it('reports health', async () => {
+    expect(await call('GET', '/health')).toEqual({ status: 200, body: { status: 'ok', database: 'connected' } });
+  });
+
+  describe('input validation', () => {
+    it.each([
+      ['missing origin', { origin: undefined }],
+      ['missing inventory', { inventory: undefined }],
+      ['one coordinate', { origin: { type: 'Point', coordinates: [-74] } }],
+      ['swapped, out of range coordinates', { origin: { type: 'Point', coordinates: [4.6, -174] } }],
+    ])('rejects a service with %s', async (_name, extra) => {
+      expect((await call('POST', '/services', client, serviceBody(extra))).status).toBe(400);
+    });
+
+    it('accepts a directions request', async () => {
+      const res = await call('POST', '/maps/directions', client, {
+        originLat: 4.6, originLng: -74.08, destLat: 4.61, destLng: -74.07,
+      });
+      expect(res.status).toBe(201);
+    });
+
+    it('answers 409 to simultaneous sign-ups with the same email', async () => {
+      const body = { name: 'Dup', email: 'dup@test.co', password: PASSWORD, phone: '+573001112233' };
+      const results = await Promise.all([1, 2].map(() => call('POST', '/auth/register', undefined, body)));
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    });
+  });
+
+  describe('pricing', () => {
+    const quoteBody = { origin: ORIGIN, destination: DESTINATION, vehicleType: 'MEDIUM', helpersCount: 1 };
+
+    it('requires a session to quote', async () => {
+      expect((await call('POST', '/services/quote', undefined, quoteBody)).status).toBe(401);
+      expect((await call('POST', '/services/quote', client, quoteBody)).status).toBe(201);
+    });
+
+    it('ignores the price sent by the client', async () => {
+      const quote = await call('POST', '/services/quote', client, quoteBody);
+      const created = await call('POST', '/services', client, serviceBody({ totalPrice: 1 }));
+      expect(created.status).toBe(201);
+      expect(created.body.totalPrice).toBe(quote.body.estimatedPrice);
+    });
+  });
+
+  describe('driver approval', () => {
+    it('keeps an unapproved driver offline', async () => {
+      expect((await call('PATCH', '/drivers/me/availability', driverA, { available: true })).status).toBe(403);
+    });
+
+    it('is restricted to admins', async () => {
+      const path = `/drivers/${driverA.id}/approval`;
+      expect((await call('PATCH', path, driverA, { approved: true })).status).toBe(403);
+      expect((await call('PATCH', path, client, { approved: true })).status).toBe(403);
+      expect((await call('GET', '/drivers/pending', client)).status).toBe(403);
+    });
+
+    it('lets an admin list and approve drivers', async () => {
+      const pending = await call('GET', '/drivers/pending', admin);
+      expect(pending.body.map((d: any) => d._id).sort()).toEqual([driverA.id, driverB.id].sort());
+      expect(pending.body[0].passwordHash).toBeUndefined();
+      for (const d of [driverA, driverB]) {
+        const res = await call('PATCH', `/drivers/${d.id}/approval`, admin, { approved: true });
+        expect(res.body).toMatchObject({ isApproved: true, isActiveDriver: true });
+      }
+      expect((await call('GET', '/drivers/pending', admin)).body).toEqual([]);
+    });
+
+    it('does not approve an account that is not a driver', async () => {
+      expect((await call('PATCH', `/drivers/${client.id}/approval`, admin, { approved: true })).status).toBe(404);
+    });
+
+    it('does not let a driver edit their own rating or availability through the profile', async () => {
+      expect((await call('PUT', '/drivers/me', driverA, { rating: 5 })).status).toBe(400);
+      expect((await call('PUT', '/drivers/me', driverA, { available: true })).status).toBe(400);
+      expect((await call('PUT', '/drivers/me', driverA, { vehicleBrand: 'Kia' })).status).toBe(200);
+    });
+
+    it('stores uploaded document metadata and rejects other file types', async () => {
+      const upload = (type: string) => {
+        const form = new FormData();
+        form.append('files', new Blob(['x'], { type }), 'licencia.pdf');
+        return fetch(`${baseUrl}/drivers/me/documents`, {
+          method: 'POST', headers: { Authorization: `Bearer ${driverA.token}` }, body: form,
+        });
+      };
+      const cwd = process.cwd();
+      const dir = await import('fs').then((fs) => fs.mkdtempSync(`${require('os').tmpdir()}/trasteos-`));
+      process.chdir(dir);
+      try {
+        const ok = await upload('application/pdf');
+        expect(ok.status).toBe(201);
+        expect((await ok.json()).documents).toEqual([
+          expect.objectContaining({ filename: 'licencia.pdf', type: 'application/pdf', verified: false }),
+        ]);
+        expect((await upload('text/html')).status).toBe(400);
+      } finally {
+        process.chdir(cwd);
+      }
+    });
+  });
+
+  describe('assignment and trip', () => {
+    beforeAll(async () => {
+      await goOnline(driverA);
+      await goOnline(driverB);
+    });
+
+    it('runs a trip from request to completion', async () => {
+      const driverSocket = await connect(driverA);
+      await driverSocket.emitWithAck('joinDriver', driverA.id);
+      const offer = new Promise<any>((resolve) => driverSocket.once('driver:offerReceived', resolve));
+
+      const id = await offerTrip();
+      expect(await offer).toMatchObject({ serviceId: id, vehicleType: 'MEDIUM' });
+
+      const clientSocket = await connect(client);
+      expect(await clientSocket.emitWithAck('joinService', id)).toEqual({ ok: true });
+      const intruder = await connect(otherClient);
+      expect(await intruder.emitWithAck('joinService', id)).toMatchObject({ ok: false });
+      const assigned = new Promise<any>((resolve) => clientSocket.once('driverAssigned', resolve));
+      const location = new Promise<any>((resolve) => clientSocket.once('driverLocation', resolve));
+
+      expect((await respond(id, driverA)).status).toBe(201);
+      expect((await assigned).driver).toMatchObject({ driverId: driverA.id, phone: '+573001112233' });
+
+      const details = await call('GET', `/services/${id}`, client);
+      expect(details.body).toMatchObject({ status: 'DRIVER_ACCEPTED', driver: { driverId: driverA.id } });
+      expect((await call('GET', `/services/${id}`, otherClient)).status).toBe(403);
+      expect((await call('GET', `/services/${id}`, driverB)).status).toBe(403);
+
+      expect((await setStatus(id, driverA, 'COMPLETED')).status).toBe(400);
+      expect((await setStatus(id, driverB, 'DRIVER_ARRIVED')).status).toBe(403);
+      expect((await call('PATCH', '/drivers/me/availability', driverA, { available: true })).status).toBe(409);
+
+      expect((await setStatus(id, driverA, 'DRIVER_ARRIVED')).status).toBe(200);
+      expect((await setStatus(id, driverA, 'LOADING')).status).toBe(200);
+      await call('POST', '/services/driver/location', driverA, { origin: ORIGIN });
+      expect((await location).coordinates).toEqual(ORIGIN.coordinates);
+      for (const status of ['IN_TRANSIT', 'UNLOADING', 'COMPLETED']) {
+        expect((await setStatus(id, driverA, status)).status).toBe(200);
+      }
+
+      expect((await call('GET', '/drivers/me', driverA)).body.available).toBe(true);
+    });
+
+    it('gives the trip to exactly one of two simultaneous drivers', async () => {
+      const id = await offerTrip();
+      const results = await Promise.all([respond(id, driverA), respond(id, driverB)]);
+      expect(results.map((r) => r.status).sort()).toEqual([201, 400]);
+
+      const winner = results[0].status === 201 ? driverA : driverB;
+      const loser = winner === driverA ? driverB : driverA;
+      expect((await call('GET', '/drivers/me', winner)).body.available).toBe(false);
+      expect((await call('GET', '/drivers/me', loser)).body.available).toBe(true);
+
+      expect((await setStatus(id, winner, 'CANCELLED')).status).toBe(200);
+      expect((await call('GET', '/drivers/me', winner)).body.available).toBe(true);
+    });
+
+    it('does not let one driver accept two trips at once', async () => {
+      const ids = [await offerTrip(), await offerTrip()];
+      const results = await Promise.all(ids.map((id) => respond(id, driverA)));
+      expect(results.map((r) => r.status).sort()).toEqual([201, 400]);
+
+      const won = ids[results.findIndex((r) => r.status === 201)];
+      const lost = ids.find((id) => id !== won)!;
+      expect((await setStatus(won, driverA, 'CANCELLED')).status).toBe(200);
+      expect((await setStatus(lost, admin, 'CANCELLED')).status).toBe(200);
+    });
+
+    it('starts a single search when the request is repeated', async () => {
+      const { body } = await call('POST', '/services', client, serviceBody());
+      const start = () => call('POST', `/services/${body._id}/start-driver-search`, client);
+      const results = await Promise.all([start(), start(), start()]);
+      expect(results.map((r) => r.status)).toEqual([201, 201, 201]);
+      const starts = new Set(results.map((r) => r.body.assignment.startedAt));
+      expect(starts.size).toBe(1);
+      await setStatus(body._id, admin, 'CANCELLED');
+    });
+
+    it('only lets drivers who were offered the trip answer', async () => {
+      const { body } = await call('POST', '/services', client, serviceBody({ origin: { type: 'Point', coordinates: [-75.56, 6.24] } }));
+      await call('POST', `/services/${body._id}/start-driver-search`, client);
+      const res = await respond(body._id, driverA);
+      // 403 while searching; 400 if the search already ended without candidates.
+      expect([400, 403]).toContain(res.status);
+      expect((await call('GET', `/services/${body._id}`, client)).body.driverId).toBeUndefined();
+    });
+
+    it('lets an admin assign a driver who then confirms', async () => {
+      const id = await offerTrip();
+      expect((await call('POST', `/services/${id}/assign-driver`, admin, { driverId: 'nope' })).status).toBe(404);
+      expect((await call('POST', `/services/${id}/assign-driver`, admin, { driverId: driverB.id })).status).toBe(201);
+      expect((await setStatus(id, driverB, 'DRIVER_ACCEPTED')).status).toBe(200);
+      expect((await setStatus(id, driverB, 'CANCELLED')).status).toBe(200);
+    });
+
+    it('takes a driver off the market when approval is revoked', async () => {
+      await call('PATCH', `/drivers/${driverB.id}/approval`, admin, { approved: false });
+      const found = await call('POST', '/services/search-drivers', client, { origin: ORIGIN });
+      expect(found.body.map((d: any) => d.driverId)).toEqual([driverA.id]);
+    });
+  });
+
+  it('rate limits credential endpoints', async () => {
+    const attempts = await Promise.all(
+      Array.from({ length: 25 }, () => call('POST', '/auth/login', undefined, { email: 'x@test.co', password: PASSWORD })),
+    );
+    expect(attempts.some((a) => a.status === 429)).toBe(true);
+  });
+});

@@ -65,7 +65,8 @@ export class User extends Document {
     type: [{
       filename: String,
       url: String,
-      type: String,
+      // `type` must be nested: a bare `type: String` makes Mongoose cast the whole entry to a string.
+      type: { type: String },
       uploadedAt: Date,
       verified: Boolean,
     }],

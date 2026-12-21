@@ -30,7 +30,7 @@ export class AuthService {
     await this.ensureEmailIsAvailable(registerUserDto.email);
 
     const passwordHash = await bcrypt.hash(registerUserDto.password, this.saltRounds);
-    const createdUser = await this.userModel.create({
+    const createdUser = await this.createUser({
       ...registerUserDto,
       email: registerUserDto.email.toLowerCase().trim(),
       passwordHash,
@@ -50,7 +50,7 @@ export class AuthService {
     await this.ensureEmailIsAvailable(registerDriverDto.email);
 
     const passwordHash = await bcrypt.hash(registerDriverDto.password, this.saltRounds);
-    const createdDriver = await this.userModel.create({
+    const createdDriver = await this.createUser({
       ...registerDriverDto,
       email: registerDriverDto.email.toLowerCase().trim(),
       passwordHash,
@@ -93,6 +93,18 @@ export class AuthService {
     const existingUser = await this.userModel.exists({ email: normalizedEmail });
     if (existingUser) {
       throw new ConflictException('Email is already registered');
+    }
+  }
+
+  /** The unique index is the real guard: two simultaneous sign-ups both pass the check above. */
+  private async createUser(data: Record<string, unknown>): Promise<User> {
+    try {
+      return await this.userModel.create(data);
+    } catch (err) {
+      if ((err as { code?: number }).code === 11000) {
+        throw new ConflictException('Email is already registered');
+      }
+      throw err;
     }
   }
 

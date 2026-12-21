@@ -1,4 +1,4 @@
-import { Controller, Get, Put, Patch, UseGuards, Body, UseInterceptors, UploadedFiles, Post, Query } from '@nestjs/common';
+import { Controller, Get, Put, Patch, UseGuards, Body, UseInterceptors, UploadedFiles, Post, Query, Param, BadRequestException } from '@nestjs/common';
 import * as multer from 'multer';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -6,16 +6,41 @@ import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interfa
 import { UsersService } from './users.service';
 import { UpdateDriverDto } from './dto/update-driver.dto';
 import { UpdateAvailabilityDto } from './dto/update-availability.dto';
+import { UpdateApprovalDto } from './dto/update-approval.dto';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { UserRole } from '@trasteos/shared';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ServicesService } from '../services/services.service';
 
+const DOCUMENT_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+@ApiTags('drivers')
+@ApiBearerAuth('access-token')
 @Controller('drivers')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(UserRole.DRIVER)
 export class UsersController {
   constructor(
     private usersService: UsersService,
     private servicesService: ServicesService,
   ) {}
+
+  @Get('pending')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Listar conductores pendientes de aprobación' })
+  getPending() {
+    return this.usersService.getPendingDrivers();
+  }
+
+  @Patch(':id/approval')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Aprobar o revocar a un conductor' })
+  setApproval(@Param('id') id: string, @Body() dto: UpdateApprovalDto) {
+    return this.servicesService.setDriverApproval(id, dto.approved);
+  }
 
   @Get('me')
   async getMe(@CurrentUser() user: AuthenticatedUser) {
@@ -36,7 +61,14 @@ export class UsersController {
   }
 
   @Post('me/documents')
-  @UseInterceptors(FilesInterceptor('files', 5, { storage: multer.memoryStorage() }))
+  @UseInterceptors(FilesInterceptor('files', 5, {
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_DOCUMENT_BYTES },
+    fileFilter: (_req, file, cb) =>
+      DOCUMENT_TYPES.includes(file.mimetype)
+        ? cb(null, true)
+        : cb(new BadRequestException('Only JPEG, PNG or PDF files are allowed'), false),
+  }))
   async uploadDocuments(@CurrentUser() user: AuthenticatedUser, @UploadedFiles() files: Express.Multer.File[]) {
     return this.usersService.addDocuments(user.userId, files || []);
   }

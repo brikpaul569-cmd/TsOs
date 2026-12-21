@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+/** Upper bound for a Google call, so a slow upstream never hangs a client request. */
+const REQUEST_TIMEOUT_MS = 8000;
+
 interface RouteMetrics {
   distanceInKm: number;
   estimatedMinutes: number;
@@ -12,6 +15,16 @@ export class MapsService {
   private readonly logger = new Logger(MapsService.name);
 
   constructor(private readonly configService: ConfigService) {}
+
+  /** Network failures and timeouts degrade to a non-ok response, like any other upstream error. */
+  private async request(url: URL): Promise<Response> {
+    try {
+      return await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    } catch (err) {
+      this.logger.warn(`[maps] request failed: ${(err as Error).name}`);
+      return new Response(null, { status: 504 });
+    }
+  }
 
   async autocomplete(input: string): Promise<Array<{ placeId: string; description: string; mainText: string }>> {
     const apiKey = this.configService.get<string>('GOOGLE_MAPS_API_KEY');
@@ -29,7 +42,7 @@ export class MapsService {
     url.searchParams.set('location', '4.6097,-74.0817');
     url.searchParams.set('radius', '50000');
 
-    const response = await fetch(url.toString());
+    const response = await this.request(url);
     if (!response.ok) {
       this.logger.warn(`[autocomplete] HTTP ${response.status}`);
       return [];
@@ -59,7 +72,7 @@ export class MapsService {
     url.searchParams.set('key', apiKey);
     url.searchParams.set('language', 'es');
 
-    const response = await fetch(url.toString());
+    const response = await this.request(url);
     if (!response.ok) {
       this.logger.warn(`[placeDetails] HTTP ${response.status}`);
       return null;
@@ -99,7 +112,7 @@ export class MapsService {
     url.searchParams.set('key', apiKey);
     url.searchParams.set('language', 'es');
 
-    const response = await fetch(url.toString());
+    const response = await this.request(url);
     if (!response.ok) {
       this.logger.warn(`[directions] HTTP ${response.status}`);
       return null;

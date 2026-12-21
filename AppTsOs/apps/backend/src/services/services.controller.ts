@@ -55,6 +55,7 @@ export class ServicesController {
   @Post('quote')
   @ApiOperation({ summary: 'Cotizar un servicio según origen, destino y tipo de vehículo' })
   @ApiResponse({ status: 201, description: 'Cotización calculada', type: QuoteResponseDto })
+  @UseGuards(JwtAuthGuard)
   quote(@Body() quoteServiceDto: QuoteServiceDto) {
     return this.servicesService.quote(quoteServiceDto);
   }
@@ -104,7 +105,7 @@ export class ServicesController {
   @ApiResponse({ status: 403, description: 'Sin acceso a este servicio' })
   @UseGuards(JwtAuthGuard)
   findOne(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.servicesService.findOneForUser(id, user);
+    return this.servicesService.getServiceDetails(id, user);
   }
 
   @Patch(':id/status')

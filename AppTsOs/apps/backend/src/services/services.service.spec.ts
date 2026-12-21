@@ -164,7 +164,9 @@ describe('ServicesService', () => {
         status: ServiceStatus.CREATED,
         ...fields,
       };
-      doc.save = jest.fn().mockResolvedValue(doc);
+      mockServiceModel.findOneAndUpdate.mockImplementation((_filter: any, update: any) => ({
+        exec: () => Promise.resolve({ ...doc, ...update.$set }),
+      }));
       mockServiceModel.findById.mockReturnValue({ exec: () => Promise.resolve(doc) });
       return doc;
     };
@@ -221,7 +223,7 @@ describe('ServicesService', () => {
       it('forbids a client who does not own the service', async () => {
         const doc = mockStoredService({});
         await expect(service.startDriverSearch(serviceId, strangerUser)).rejects.toThrow(ForbiddenException);
-        expect(doc.save).not.toHaveBeenCalled();
+        expect(mockServiceModel.findOneAndUpdate).not.toHaveBeenCalled();
       });
     });
 
@@ -231,7 +233,7 @@ describe('ServicesService', () => {
         await expect(
           service.updateStatus(serviceId, { status: ServiceStatus.DRIVER_ARRIVED }, strangerDriver),
         ).rejects.toThrow(ForbiddenException);
-        expect(doc.save).not.toHaveBeenCalled();
+        expect(mockServiceModel.findOneAndUpdate).not.toHaveBeenCalled();
       });
 
       it('forbids a driver from setting the driverId', async () => {
@@ -239,7 +241,7 @@ describe('ServicesService', () => {
         await expect(
           service.updateStatus(serviceId, { status: ServiceStatus.DRIVER_ARRIVED, driverId: strangerId }, driver),
         ).rejects.toThrow(ForbiddenException);
-        expect(doc.save).not.toHaveBeenCalled();
+        expect(mockServiceModel.findOneAndUpdate).not.toHaveBeenCalled();
       });
 
       it('forbids a driver from moving the service back into assignment states', async () => {
@@ -247,14 +249,18 @@ describe('ServicesService', () => {
         await expect(
           service.updateStatus(serviceId, { status: ServiceStatus.DRIVER_ACCEPTED }, driver),
         ).rejects.toThrow(ForbiddenException);
-        expect(doc.save).not.toHaveBeenCalled();
+        expect(mockServiceModel.findOneAndUpdate).not.toHaveBeenCalled();
       });
 
       it('lets the assigned driver advance the trip', async () => {
         const doc = mockStoredService({ driverId, status: ServiceStatus.DRIVER_ACCEPTED });
         const result = await service.updateStatus(serviceId, { status: ServiceStatus.DRIVER_ARRIVED }, driver);
         expect(result.status).toBe(ServiceStatus.DRIVER_ARRIVED);
-        expect(doc.save).toHaveBeenCalled();
+        expect(mockServiceModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: serviceId, status: ServiceStatus.DRIVER_ACCEPTED },
+          { $set: { status: ServiceStatus.DRIVER_ARRIVED } },
+          { new: true },
+        );
         expect(mockServicesGateway.broadcastDriverArrived).toHaveBeenCalledWith(serviceId, {
           serviceId,
           status: ServiceStatus.DRIVER_ARRIVED,

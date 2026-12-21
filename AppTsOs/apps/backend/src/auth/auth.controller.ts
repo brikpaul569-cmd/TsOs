@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@trasteos/shared';
 import { AuthService } from './auth.service';
@@ -18,16 +19,19 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('register')
+  @UseGuards(ThrottlerGuard)
   register(@Body() registerUserDto: RegisterUserDto) {
     return this.authService.registerUser(registerUserDto);
   }
 
   @Post('register-driver')
+  @UseGuards(ThrottlerGuard)
   registerDriver(@Body() registerDriverDto: RegisterDriverDto) {
     return this.authService.registerDriver(registerDriverDto);
   }
 
   @Post('login')
+  @UseGuards(ThrottlerGuard)
   @ApiOperation({ summary: 'Iniciar sesión y obtener token JWT' })
   @ApiResponse({ status: 201, description: 'Token generado correctamente', type: AuthResponseDto })
   login(@Body() loginDto: LoginDto) {

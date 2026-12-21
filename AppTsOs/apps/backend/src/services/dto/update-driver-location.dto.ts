@@ -1,23 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsBoolean, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import {
+  IsBoolean,
+  IsDefined,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
-
-class GeoPointDto {
-  @ApiProperty({ example: 'Point' })
-  @IsString()
-  @IsIn(['Point'])
-  type: 'Point';
-
-  @ApiProperty({ type: [Number], example: [-74.08100, 4.60990], description: 'GeoJSON coordinates in [longitude, latitude] order' })
-  @IsArray()
-  @IsNumber({}, { each: true })
-  @IsNotEmpty()
-  @Type(() => Number)
-  coordinates: [number, number];
-}
+import { GeoPointDto } from './geo-point.dto';
 
 export class UpdateDriverLocationDto {
   @ApiProperty({ type: GeoPointDto })
+  @IsDefined()
   @ValidateNested()
   @Type(() => GeoPointDto)
   origin: GeoPointDto;

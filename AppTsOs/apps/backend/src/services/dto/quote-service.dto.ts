@@ -1,29 +1,28 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsArray, IsEnum, IsIn, IsInt, IsISO8601, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import {
+  IsDefined,
+  IsEnum,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
+import { GeoPointDto } from './geo-point.dto';
 import { ServiceType } from '@trasteos/shared';
-
-class GeoPointDto {
-  @ApiProperty({ example: 'Point' })
-  @IsString()
-  @IsIn(['Point'])
-  type: 'Point';
-
-  @ApiProperty({ type: [Number], example: [-74.08175, 4.60971], description: 'GeoJSON coordinates in [longitude, latitude] order' })
-  @IsArray()
-  @IsNumber({}, { each: true })
-  @IsNotEmpty()
-  @Type(() => Number)
-  coordinates: [number, number];
-}
 
 export class QuoteServiceDto {
   @ApiProperty({ type: GeoPointDto })
+  @IsDefined()
   @ValidateNested()
   @Type(() => GeoPointDto)
   origin: GeoPointDto;
 
   @ApiProperty({ type: GeoPointDto })
+  @IsDefined()
   @ValidateNested()
   @Type(() => GeoPointDto)
   destination: GeoPointDto;

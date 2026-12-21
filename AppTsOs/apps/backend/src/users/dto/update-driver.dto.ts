@@ -1,6 +1,10 @@
-import { IsOptional, IsString, IsNumber, IsBoolean, IsEnum } from 'class-validator';
+import { IsOptional, IsString, IsNumber, IsEnum } from 'class-validator';
 import { DriverVehicleType } from '@trasteos/shared';
 
+/**
+ * Fields a driver may edit. Rating, approval and availability are deliberately
+ * absent: they are owned by the platform or by their own endpoint.
+ */
 export class UpdateDriverDto {
   @IsOptional()
   @IsEnum(DriverVehicleType)
@@ -21,12 +25,4 @@ export class UpdateDriverDto {
   @IsOptional()
   @IsNumber()
   cargoCapacity?: number;
-
-  @IsOptional()
-  @IsBoolean()
-  available?: boolean;
-
-  @IsOptional()
-  @IsNumber()
-  rating?: number;
 }

@@ -2,8 +2,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsBoolean,
+  IsDefined,
   IsEnum,
-  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -14,21 +14,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { GeoPointDto } from './geo-point.dto';
 import { ServiceType } from '@trasteos/shared';
-
-class GeoPointDto {
-  @ApiProperty({ example: 'Point' })
-  @IsString()
-  @IsIn(['Point'])
-  type: 'Point';
-
-  @ApiProperty({ type: [Number], example: [-74.08175, 4.60971], description: 'GeoJSON coordinates in [longitude, latitude] order' })
-  @IsArray()
-  @IsNumber({}, { each: true })
-  @IsNotEmpty()
-  @Type(() => Number)
-  coordinates: [number, number];
-}
 
 class LargeInventoryItemDto {
   @ApiProperty({ example: 'Nevera' })
@@ -106,11 +93,13 @@ class ServiceInventoryDto {
 
 export class CreateServiceDto {
   @ApiProperty({ type: GeoPointDto })
+  @IsDefined()
   @ValidateNested()
   @Type(() => GeoPointDto)
   origin: GeoPointDto;
 
   @ApiProperty({ type: GeoPointDto })
+  @IsDefined()
   @ValidateNested()
   @Type(() => GeoPointDto)
   destination: GeoPointDto;
@@ -129,11 +118,14 @@ export class CreateServiceDto {
   @IsEnum(ServiceType)
   vehicleType: ServiceType;
 
-  @ApiProperty({ example: 30000 })
+  /** Accepted for older app versions but ignored: the server computes the price. */
+  @ApiPropertyOptional({ example: 30000, deprecated: true })
   @IsNumber()
-  totalPrice: number;
+  @IsOptional()
+  totalPrice?: number;
 
   @ApiProperty({ type: ServiceInventoryDto })
+  @IsDefined()
   @ValidateNested()
   @Type(() => ServiceInventoryDto)
   inventory: ServiceInventoryDto;

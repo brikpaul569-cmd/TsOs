@@ -1,11 +1,19 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { IsLatitude, IsLongitude } from 'class-validator';
 import { MapsService } from './maps.service';
 
 class DirectionsDto {
+  @IsLatitude()
   originLat: number;
+
+  @IsLongitude()
   originLng: number;
+
+  @IsLatitude()
   destLat: number;
+
+  @IsLongitude()
   destLng: number;
 }
 

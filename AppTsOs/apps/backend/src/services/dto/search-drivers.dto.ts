@@ -1,24 +1,20 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested, IsEnum } from 'class-validator';
+import {
+  IsDefined,
+  IsEnum,
+  IsNumber,
+  IsOptional,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
+import { GeoPointDto } from './geo-point.dto';
 import { DriverVehicleType } from '@trasteos/shared';
-
-class GeoPointDto {
-  @ApiProperty({ example: 'Point' })
-  @IsString()
-  @IsIn(['Point'])
-  type: 'Point';
-
-  @ApiProperty({ type: [Number], example: [-74.08175, 4.60971], description: 'GeoJSON coordinates in [longitude, latitude] order' })
-  @IsArray()
-  @IsNumber({}, { each: true })
-  @IsNotEmpty()
-  @Type(() => Number)
-  coordinates: [number, number];
-}
 
 export class SearchDriversDto {
   @ApiProperty({ type: GeoPointDto })
+  @IsDefined()
   @ValidateNested()
   @Type(() => GeoPointDto)
   origin: GeoPointDto;
@@ -31,5 +27,7 @@ export class SearchDriversDto {
   @ApiPropertyOptional({ example: 10000 })
   @IsOptional()
   @IsNumber()
+  @Min(1)
+  @Max(50000)
   maxDistanceMeters?: number;
 }
