@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
@@ -91,7 +92,7 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                             ? _PanelAction(
                                 label: 'Volver al inicio',
                                 isLoading: false,
-                                onPressed: () => Navigator.of(context).pop(),
+                                onPressed: () => _leave(context),
                               )
                             : null,
                     expanded: _panelExpanded,
@@ -105,6 +106,21 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
       ),
     );
   }
+}
+
+/// Trips open above the home screen; without it below, go there.
+void _leave(BuildContext context) {
+  final navigator = Navigator.of(context);
+  navigator.canPop() ? navigator.pop() : context.go('/home');
+}
+
+/// Turn-by-turn directions to the place the driver goes to now.
+Uri directionsUri(Trip trip) {
+  final point = trip.status.isDelivering ? trip.destination : trip.origin;
+  return Uri.https('www.google.com', '/maps/dir/', {
+    'api': '1',
+    'destination': '${point.latitude},${point.longitude}',
+  });
 }
 
 class _BackButton extends StatelessWidget {
@@ -123,7 +139,7 @@ class _BackButton extends StatelessWidget {
         child: IconButton(
           icon: const Icon(Icons.arrow_back),
           tooltip: 'Volver',
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => _leave(context),
         ),
       ),
     );
@@ -276,6 +292,7 @@ class _StatusPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final step = _ServiceStepper._steps.indexWhere((s) => s.$1 == currentStatus);
+    var dragged = 0.0;
     return Container(
       // Leaves part of the map in sight; the content scrolls inside.
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
@@ -293,9 +310,11 @@ class _StatusPanel extends StatelessWidget {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => onExpand(!expanded),
-            onVerticalDragEnd: (drag) {
-              final speed = drag.primaryVelocity ?? 0;
-              if (speed != 0) onExpand(speed < 0);
+            // Uses the distance, so slow drags count as much as quick ones.
+            onVerticalDragStart: (_) => dragged = 0,
+            onVerticalDragUpdate: (drag) => dragged += drag.delta.dy,
+            onVerticalDragEnd: (_) {
+              if (dragged.abs() > 12) onExpand(dragged < 0);
             },
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -432,9 +451,8 @@ class _NextStop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final delivering = trip.status == ServiceStatus.inTransit || trip.status == ServiceStatus.unloading;
+    final delivering = trip.status.isDelivering;
     final address = delivering ? trip.destinationAddress : trip.originAddress;
-    final point = delivering ? trip.destination : trip.origin;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
@@ -469,10 +487,7 @@ class _NextStop extends StatelessWidget {
             onPressed: () async {
               final messenger = ScaffoldMessenger.of(context);
               final opened = await launchUrl(
-                Uri.https('www.google.com', '/maps/dir/', {
-                  'api': '1',
-                  'destination': '${point.latitude},${point.longitude}',
-                }),
+                directionsUri(trip),
                 mode: LaunchMode.externalApplication,
               ).catchError((Object _) => false);
               if (!opened) {

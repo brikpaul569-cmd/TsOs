@@ -41,3 +41,7 @@ Objective: a consistent, simple and accessible app UI, delivered in phases the u
 - Evidence: 49 Flutter tests pass, analyzer clean, debug APK builds. Not checked on a phone or with the live map; the icon was only seen as an image.
 - New dev dependency: `google_maps_flutter_platform_interface` (already in the lock file), for the fake map in tests.
 - Risk: item 6 (no test covers how the live map draws or the external maps app).
+- Native review (2026-12-21), with the user's consent for each part: `1664dfb..26b0859`, `26b0859..79edeac`, `79edeac..d850e18` and `d850e18..87014f0` approved without blockers and acknowledged. The whole range was too large for one review.
+- Fixed from its warnings: price requests wait until the user settles (400 ms), a damaged route only hides the line, distinct fallback markers, slow drags open the panel, a trip without a screen below goes home, and a rejected step waits for the newest reload. New tests cover each except the fallback markers and going home without a screen below. 53 tests pass.
+- Left as they are: naming suggestions (form field `hint`, controllers used as text holders, sketch `size`).
+- "Item 6" in the risk lines means: no test would catch a regression in what changes.

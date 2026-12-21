@@ -59,8 +59,11 @@ void main() {
     await open(tester);
     expect(find.text('Calculando…'), findsOneWidget);
 
+    await tester.tap(find.text('Pequeño'));
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('Grande'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    // One request for the final choice, not one per tap.
     expect(sent.map((q) => q['vehicleType']), ['MEDIUM', 'LARGE']);
 
     quotes[1].complete(quote(320000));
@@ -90,6 +93,28 @@ void main() {
     expect(find.textContaining('210.000'), findsOneWidget);
     expect(find.text('Solicitar'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a failed price keeps the step and can be retried', (tester) async {
+    await open(tester);
+    quotes[0].completeError(DioException(requestOptions: RequestOptions()));
+    await settle(tester);
+    expect(find.text('Sin precio'), findsOneWidget);
+    expect(find.textContaining('Error al cotizar'), findsOneWidget);
+
+    await tester.tap(find.text('Continuar'));
+    await settle(tester);
+    await tester.tap(find.text('Continuar'));
+    await tester.pump();
+    quotes[1].completeError(DioException(requestOptions: RequestOptions()));
+    await settle(tester);
+    expect(find.text('¿Qué vas a llevar?'), findsOneWidget);
+
+    await tester.tap(find.text('Continuar'));
+    await tester.pump();
+    quotes[2].complete(quote(210000));
+    await settle(tester);
+    expect(find.text('Revisa y confirma'), findsOneWidget);
   });
 
   testWidgets('without a route it explains what is missing and asks for no price', (tester) async {

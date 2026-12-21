@@ -51,6 +51,7 @@ class TripCubit extends Cubit<TripState> {
 
   /// Count loads and events, to discard responses older than what is on screen.
   int _loads = 0;
+  Future<void>? _latestLoad;
   int _events = 0;
 
   TripCubit({
@@ -67,14 +68,17 @@ class TripCubit extends Cubit<TripState> {
     ]);
   }
 
-  Future<void> load() async {
+  Future<void> load() => _latestLoad = _load();
+
+  Future<void> _load() async {
     final request = ++_loads;
     final events = _events;
     try {
       final trip = await datasource.getById(serviceId);
       final user = await getCachedUser();
-      // A newer load owns the result.
-      if (isClosed || request != _loads) return;
+      // A newer load owns the result: callers wait for that one.
+      if (isClosed) return;
+      if (request != _loads) return _latestLoad;
       // An event arrived meanwhile and this snapshot may predate it.
       if (events != _events) return load();
       final userId = user.fold((_) => null, (u) => u.id);
@@ -83,7 +87,8 @@ class TripCubit extends Cubit<TripState> {
         isDriver: userId != null && userId == trip.driverId,
       ));
     } catch (e) {
-      if (isClosed || request != _loads) return;
+      if (isClosed) return;
+      if (request != _loads) return _latestLoad;
       emit(state.copyWith(error: apiErrorMessage(e)));
     }
   }

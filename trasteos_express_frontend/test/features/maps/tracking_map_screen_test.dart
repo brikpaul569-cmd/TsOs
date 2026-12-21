@@ -21,7 +21,29 @@ class MockMapsDatasource extends Mock implements MapsRemoteDatasource {}
 class MockGetCachedUser extends Mock implements GetCachedUserUseCase {}
 
 void main() {
-  Future<void> show(WidgetTester tester, String status, {required String userId}) async {
+  Trip trip(String status) => Trip.fromJson({
+        '_id': 's1',
+        'status': status,
+        'driverId': 'd1',
+        'driver': {'name': 'Luis Mora', 'phone': '300'},
+        'origin': {'coordinates': [-74.08, 4.6]},
+        'destination': {'coordinates': [-74.07, 4.7]},
+        'originAddress': 'Calle 45',
+        'destinationAddress': 'Carrera 7',
+        'totalPrice': 285000,
+      });
+
+  test('directions lead to the pickup first and to the delivery once loaded', () {
+    expect(directionsUri(trip('DRIVER_ACCEPTED')).queryParameters['destination'], '4.6,-74.08');
+    expect(directionsUri(trip('IN_TRANSIT')).queryParameters['destination'], '4.7,-74.07');
+  });
+
+  Future<void> show(
+    WidgetTester tester,
+    String status, {
+    required String userId,
+    Map<String, dynamic>? route,
+  }) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -32,20 +54,10 @@ void main() {
     await initializeDependencies();
     sl.allowReassignment = true;
     final services = MockDatasource();
-    when(() => services.getById('s1')).thenAnswer((_) async => Trip.fromJson({
-          '_id': 's1',
-          'status': status,
-          'driverId': 'd1',
-          'driver': {'name': 'Luis Mora', 'phone': '300'},
-          'origin': {'coordinates': [-74.08, 4.6]},
-          'destination': {'coordinates': [-74.07, 4.7]},
-          'originAddress': 'Calle 45',
-          'destinationAddress': 'Carrera 7',
-          'totalPrice': 285000,
-        }));
+    when(() => services.getById('s1')).thenAnswer((_) async => trip(status));
     sl.registerSingleton<ServicesRemoteDatasource>(services);
     final maps = MockMapsDatasource();
-    when(() => maps.getDirections(any(), any(), any(), any())).thenAnswer((_) async => null);
+    when(() => maps.getDirections(any(), any(), any(), any())).thenAnswer((_) async => route);
     sl.registerSingleton<MapsRemoteDatasource>(maps);
     final user = MockGetCachedUser();
     when(() => user()).thenAnswer((_) async => Right(UserEntity(
@@ -59,7 +71,18 @@ void main() {
         )));
     sl.registerSingleton<GetCachedUserUseCase>(user);
 
-    await tester.pumpWidget(const MaterialApp(home: TrackingMapScreen(serviceId: 's1')));
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const TrackingMapScreen(serviceId: 's1')),
+          ),
+          child: const Text('Abrir'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Abrir'));
+    await tester.pump();
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 300));
     }
@@ -91,7 +114,12 @@ void main() {
     expect(find.text('Cargando muebles'), findsNothing);
 
     Future<void> drag(double dy) async {
-      await tester.fling(find.text('Tus cosas están en camino'), Offset(0, dy), 800);
+      // Slow and with a stop at the end: no fling to rely on.
+      await tester.timedDrag(
+        find.text('Tus cosas están en camino'),
+        Offset(0, dy),
+        const Duration(milliseconds: 600),
+      );
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 300));
       }
@@ -107,7 +135,18 @@ void main() {
 
   testWidgets('a finished trip offers the way back', (tester) async {
     await show(tester, 'NO_DRIVERS_AVAILABLE', userId: 'c1');
-    expect(find.text('Volver al inicio').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Volver al inicio'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('Abrir').hitTestable(), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a damaged route only hides the line', (tester) async {
+    await show(tester, 'IN_TRANSIT', userId: 'c1', route: {'polyline': '_p~iF~ps|U_'});
+    expect(find.text('Luis Mora'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await close(tester);
   });
 }

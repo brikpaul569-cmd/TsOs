@@ -48,6 +48,9 @@ enum ServiceStatus {
   /// Being searched, assigned or executed right now.
   bool get isActive => !isTerminal && this != ServiceStatus.created;
 
+  /// Loaded and heading to, or at, the destination.
+  bool get isDelivering => this == ServiceStatus.inTransit || this == ServiceStatus.unloading;
+
   /// Next step the assigned driver may take, or null if there is none.
   /// Mirrors the transitions enforced by the backend.
   ServiceStatus? get nextForDriver => switch (this) {

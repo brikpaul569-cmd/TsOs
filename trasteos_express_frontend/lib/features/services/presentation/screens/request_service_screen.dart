@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -64,6 +65,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   bool _isLoading = false;
   bool _isQuoting = false;
   int _quoteRequests = 0;
+  Timer? _quoteDelay;
   String? _errorMessage;
   Map<String, dynamic>? _quoteResult;
 
@@ -97,14 +99,32 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
 
   @override
   void dispose() {
+    _quoteDelay?.cancel();
     _originController.dispose();
     _destController.dispose();
     super.dispose();
   }
 
+  /// Applies a choice that changes the price and asks for the new one once the user settles.
+  void _changeChoice(VoidCallback change) {
+    _quoteDelay?.cancel();
+    setState(() {
+      change();
+      if (!_hasRoute) return;
+      // Drops the answer still on its way, which is for the previous choice.
+      _quoteRequests++;
+      _quoteResult = null;
+      _createdServiceId = null;
+      _isQuoting = true;
+      _errorMessage = null;
+    });
+    if (_hasRoute) _quoteDelay = Timer(const Duration(milliseconds: 400), _quoteService);
+  }
+
   /// Asks the backend for the price of the current choices. Returns whether it is up to date.
   Future<bool> _quoteService() async {
     if (!_hasRoute) return false;
+    _quoteDelay?.cancel();
     final request = ++_quoteRequests;
     setState(() {
       // The old price no longer matches the choices.
@@ -326,9 +346,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
               selected: type == _vehicleType,
               onTap: () {
                 if (type == _vehicleType) return;
-                _vehicleType = type;
-                _quoteService();
-                setState(() {});
+                _changeChoice(() => _vehicleType = type);
               },
             ),
           ),
@@ -343,11 +361,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             ButtonSegment(value: 2, label: Text('2')),
           ],
           selected: {_helpersCount},
-          onSelectionChanged: (value) {
-            _helpersCount = value.first;
-            _quoteService();
-            setState(() {});
-          },
+          onSelectionChanged: (value) => _changeChoice(() => _helpersCount = value.first),
         ),
         const SizedBox(height: AppSpacing.xs),
         Text('${formatCop(_helperFares[_vehicleType])} por ayudante', style: text.bodySmall),

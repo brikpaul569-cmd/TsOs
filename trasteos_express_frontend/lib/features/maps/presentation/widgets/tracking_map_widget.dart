@@ -44,14 +44,20 @@ class _TrackingMapWidgetState extends State<TrackingMapWidget> {
 
   /// The trip is still usable without the line, so a failure is ignored.
   Future<void> _loadRoute() async {
-    final data = await sl<MapsRemoteDatasource>().getDirections(
-      widget.origin.latitude,
-      widget.origin.longitude,
-      widget.destination.latitude,
-      widget.destination.longitude,
-    );
-    final points = data?['polyline'];
-    if (mounted && points is String) setState(() => _route = routeLine(points));
+    try {
+      final data = await sl<MapsRemoteDatasource>().getDirections(
+        widget.origin.latitude,
+        widget.origin.longitude,
+        widget.destination.latitude,
+        widget.destination.longitude,
+      );
+      final points = data?['polyline'];
+      if (points is! String) return;
+      final route = routeLine(points);
+      if (mounted) setState(() => _route = route);
+    } catch (e) {
+      debugPrint('[Map] route not shown: ${e.runtimeType}');
+    }
   }
 
   @override
@@ -81,6 +87,7 @@ class _TrackingMapWidgetState extends State<TrackingMapWidget> {
         markerId: const MarkerId('destination'),
         position: widget.destination,
         infoWindow: const InfoWindow(title: 'Entrega'),
+        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
       ),
     };
 
@@ -90,6 +97,7 @@ class _TrackingMapWidgetState extends State<TrackingMapWidget> {
           markerId: const MarkerId('driver'),
           position: widget.driverLocation!,
           infoWindow: const InfoWindow(title: 'Conductor'),
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
         ),
       );
     }
@@ -102,7 +110,7 @@ class _TrackingMapWidgetState extends State<TrackingMapWidget> {
       ),
       markers: withPins(markers, _pins),
       polylines: {if (_route != null) _route!},
-      // Keeps the route above the status panel.
+      // About the height of the closed status panel, so it does not cover the route.
       padding: const EdgeInsets.only(bottom: 220),
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,

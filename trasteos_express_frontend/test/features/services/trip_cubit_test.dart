@@ -137,6 +137,26 @@ void main() {
     expect(cubit.state.isUpdating, isFalse);
   });
 
+  test('after a rejected step, the button waits for the newest reload', () async {
+    await cubit.load();
+    final older = Completer<Trip>();
+    final newer = Completer<Trip>();
+    final answers = [older.future, newer.future];
+    when(() => datasource.getById('s1')).thenAnswer((_) => answers.removeAt(0));
+    when(() => datasource.updateStatus('s1', any())).thenThrow(Exception('timeout'));
+    final advancing = cubit.advance();
+    await pumpEventQueue();
+    connection.add(true);
+    older.complete(tripWith('IN_TRANSIT'));
+    await pumpEventQueue();
+    expect(cubit.state.isUpdating, isTrue);
+
+    newer.complete(tripWith('UNLOADING'));
+    await advancing;
+    expect(cubit.state.isUpdating, isFalse);
+    expect(cubit.state.trip!.status, ServiceStatus.unloading);
+  });
+
   test('a slow response does not undo a newer event', () async {
     await cubit.load();
     final stale = Completer<Trip>();
