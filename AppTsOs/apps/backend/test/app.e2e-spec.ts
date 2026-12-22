@@ -593,8 +593,16 @@ describe('Trasteos API (e2e)', () => {
         await app.get(ServicesService).launchDueSearches();
       };
 
-      it.each([['too soon', 1], ['in the past', -5], ['too far ahead', 24 * 61]])('rejects a date %s', async (_name, hours) => {
+      // The daily limit of returned bookings must not carry over between tests.
+      afterEach(async () => {
+        await models().Service.updateMany({}, { $unset: { bookingReturns: 1 } });
+      });      it.each([['too soon', 1], ['in the past', -5], ['too far ahead', 24 * 61]])('rejects a date %s', async (_name, hours) => {
         const res = await call('POST', '/services', client, serviceBody({ scheduledAt: inHours(hours as number) }));
+        expect(res.status).toBe(400);
+      });
+
+      it('rejects a date that cannot be read', async () => {
+        const res = await call('POST', '/services', client, serviceBody({ scheduledAt: '2027-W02-5' }));
         expect(res.status).toBe(400);
       });
 
@@ -684,7 +692,6 @@ describe('Trasteos API (e2e)', () => {
         await book(id, driverA);
         expect((await giveBack(id, driverB)).status).toBe(409);
         const socket = await connect(driverA);
-        await socket.emitWithAck('joinDriver', driverA.id);
         expect(await socket.emitWithAck('joinService', id)).toEqual({ ok: true });
         expect((await giveBack(id, driverA)).status).toBe(200);
         expect(await statusOf(id)).toBe('SCHEDULED');
@@ -698,6 +705,53 @@ describe('Trasteos API (e2e)', () => {
         await cancel(id);
       });
 
+      it('cannot be used to collect client details by booking and returning', async () => {
+        const ids: string[] = [];
+        for (let i = 0; i < 4; i++) ids.push(await schedule(48 + i * 10));
+        for (const id of ids.slice(0, 3)) {
+          expect((await book(id, driverA)).status).toBe(200);
+          expect((await giveBack(id, driverA)).status).toBe(200);
+          // Not the same one twice.
+          expect((await book(id, driverA)).status).toBe(409);
+        }
+        const open = (await call('GET', '/services/open', driverA)).body.map((s: any) => s.serviceId);
+        expect(open).not.toContain(ids[0]);
+        expect(open).toContain(ids[3]);
+        // Nor many in a day.
+        expect((await book(ids[3], driverA)).status).toBe(409);
+        expect((await book(ids[3], driverB)).status).toBe(200);
+        expect((await call('GET', `/services/${ids[0]}`, client)).body.bookingReturns).toBeUndefined();
+        for (const id of ids) await cancel(id);
+      });
+
+      it('answers the same when a booking is sent twice', async () => {
+        const id = await schedule(48);
+        expect((await book(id, driverA)).status).toBe(200);
+        const again = await book(id, driverA);
+        expect(again.status).toBe(200);
+        expect(again.body).toMatchObject({ status: 'BOOKED', driverId: driverA.id });
+        await cancel(id);
+      });
+
+      it('looks for someone else when the driver does not set off', async () => {
+        const late = await schedule(48);
+        const onTime = await schedule(60);
+        await book(late, driverA);
+        await book(onTime, driverB);
+        await moveTo(late, -0.25);
+        await moveTo(onTime, -0.1);
+        await launch();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(await statusOf(onTime)).toBe('BOOKED');
+        const { body } = await call('GET', `/services/${late}`, client);
+        expect(body.status).not.toBe('BOOKED');
+        expect(body.driverId).toBeUndefined();
+        // Not offered to the one who did not show up.
+        expect(body.assignment?.offeredDriverIds ?? []).not.toContain(driverA.id);
+        await cancel(late);
+        await cancel(onTime);
+      });
+
       it('becomes a normal trip when the driver starts it', async () => {
         const id = await schedule(48);
         await book(id, driverA);
@@ -707,6 +761,10 @@ describe('Trasteos API (e2e)', () => {
         await goOnline(driverA);
         expect((await setStatus(id, driverA, 'DRIVER_ACCEPTED')).status).toBe(200);
         expect(await isAvailable(driverA)).toBe(false);
+        // The trip under way still counts when booking another one close to it.
+        const close = await schedule(3);
+        expect((await book(close, driverA)).status).toBe(409);
+        await cancel(close);
         for (const s of ['DRIVER_ARRIVED', 'LOADING', 'IN_TRANSIT', 'UNLOADING', 'COMPLETED']) {
           expect((await setStatus(id, driverA, s)).status).toBe(200);
         }

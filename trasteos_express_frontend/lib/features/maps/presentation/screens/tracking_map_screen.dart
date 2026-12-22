@@ -158,7 +158,7 @@ Future<void> _confirmGiveBack(BuildContext context) async {
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('¿Devolver este trasteo?'),
-      content: const Text('Otro conductor podrá reservarlo y el cliente verá que ya no irás tú.'),
+      content: const Text('Otro conductor podrá reservarlo y tú no podrás volver a tomarlo.'),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(true),

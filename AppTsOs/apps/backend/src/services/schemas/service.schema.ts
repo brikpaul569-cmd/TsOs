@@ -134,6 +134,10 @@ export class Service extends Document {
   @Prop({ required: false })
   nextSearchAt?: Date;
 
+  /** Drivers who booked it and did not do it. Internal: never part of a response. */
+  @Prop({ type: [{ _id: false, driverId: String, at: Date }], default: undefined, select: false })
+  bookingReturns?: { driverId: string; at: Date }[];
+
   @Prop({ required: false, type: String, enum: UserRole })
   cancelledBy?: UserRole;
 

@@ -34,7 +34,7 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `PATCH /services/:id/status` | Conductor asignado y admin | Avanza el viaje. 409 si el estado cambió entretanto |
 | `GET /services/open` | Conductor aprobado | Trasteos programados sin conductor que su vehículo puede hacer. Solo muestra la vía principal y la localidad o municipio reconocidos, sin cliente ni notas |
 | `POST /services/:id/book` | Conductor aprobado | Reserva un trasteo programado. 409 si ya no está disponible o hay otra reserva a menos de 4 horas |
-| `DELETE /services/:id/book` | Conductor que lo reservó | Lo devuelve a la lista. 409 si ya empezó |
+| `DELETE /services/:id/book` | Conductor que lo reservó | Lo devuelve a la lista. No podrá volver a reservarlo, y con 3 devoluciones en 24 horas no podrá reservar otros. 409 si ya empezó |
 | `POST /services/:id/cancel` | Dueño | Cancela antes de `LOADING`, libera al conductor y retira las ofertas. Repetirla no falla. 409 si la carga ya empezó o el viaje terminó |
 | `POST /services/:id/assign-driver` | Admin | Asigna un conductor manualmente; el conductor debe confirmar |
 | `POST /services/search-drivers` | Cliente | Conductores cercanos. `maxDistanceMeters` entre 1 y 50000 |
@@ -42,7 +42,7 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 
 ### Trasteos programados
 
-Con `scheduledAt` (entre 2 horas y 60 días después) el servicio nace en `SCHEDULED` y no usa `start-driver-search`. Un conductor lo reserva (`BOOKED`) sin dejar de recibir otros viajes, salvo en las 3 horas previas, cuando puede empezarlo con `PATCH /services/:id/status` y `DRIVER_ACCEPTED`. Sin reserva, desde 45 minutos antes se busca conductor cada 5 minutos; 30 minutos después de la hora termina en `NO_DRIVERS_AVAILABLE`.
+Con `scheduledAt` (entre 2 horas y 60 días después) el servicio nace en `SCHEDULED` y no usa `start-driver-search`. Un conductor lo reserva (`BOOKED`) sin dejar de recibir otros viajes, salvo en las 3 horas previas, cuando puede empezarlo con `PATCH /services/:id/status` y `DRIVER_ACCEPTED`. Si el conductor no ha salido 10 minutos después de la hora, pierde la reserva y se busca otro. Sin reserva, desde 45 minutos antes se busca conductor cada 5 minutos; 30 minutos después de la hora termina en `NO_DRIVERS_AVAILABLE`.
 
 Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOADING → IN_TRANSIT → UNLOADING → COMPLETED`.
 

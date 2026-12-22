@@ -6,6 +6,7 @@ import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platf
 import 'package:mocktail/mocktail.dart';
 import 'package:trasteos_express_frontend/core/di/injection_container.dart';
 import 'package:trasteos_express_frontend/core/enums/user_role.dart';
+import 'package:trasteos_express_frontend/core/utils/schedule_label.dart';
 import 'package:trasteos_express_frontend/features/auth/domain/entities/user_entity.dart';
 import 'package:trasteos_express_frontend/features/auth/domain/usecases/get_cached_user_usecase.dart';
 import 'package:trasteos_express_frontend/features/maps/data/datasources/maps_remote_datasource.dart';
@@ -21,6 +22,8 @@ class MockMapsDatasource extends Mock implements MapsRemoteDatasource {}
 class MockGetCachedUser extends Mock implements GetCachedUserUseCase {}
 
 void main() {
+  final date = DateTime.now().add(const Duration(days: 10));
+
   Trip trip(String status) => Trip.fromJson({
         '_id': 's1',
         'status': status,
@@ -32,7 +35,7 @@ void main() {
         'originAddress': 'Calle 45',
         'destinationAddress': 'Carrera 7',
         'totalPrice': 285000,
-        'scheduledAt': '2027-01-15T13:00:00.000Z',
+        'scheduledAt': date.toUtc().toIso8601String(),
         'notes': 'Entrada por la calle 12',
         'inventory': {
           'rooms': 2,
@@ -127,7 +130,7 @@ void main() {
     await show(tester, 'BOOKED', userId: 'd1');
     when(() => services.giveBack('s1')).thenAnswer((_) async {});
     expect(find.text('Trasteo reservado'), findsOneWidget);
-    expect(find.textContaining('15 ene'), findsOneWidget);
+    expect(find.text(scheduleLabel(date)), findsOneWidget);
     expect(find.text('Ana Ruiz'), findsOneWidget);
     expect(find.text('Salir a la recogida').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -146,7 +149,7 @@ void main() {
   testWidgets('the client can cancel a scheduled move and sees no trip steps yet', (tester) async {
     await show(tester, 'SCHEDULED', userId: 'c1');
     expect(find.text('Trasteo programado'), findsOneWidget);
-    expect(find.textContaining('15 ene'), findsOneWidget);
+    expect(find.text(scheduleLabel(date)), findsOneWidget);
     expect(find.text('Cancelar trasteo').hitTestable(), findsOneWidget);
     expect(find.text('No puedo hacerlo'), findsNothing);
     expect(tester.takeException(), isNull);

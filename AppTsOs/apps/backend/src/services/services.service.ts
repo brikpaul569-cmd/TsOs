@@ -73,6 +73,10 @@ const SCHEDULING = {
   searchRetryMs: 5 * MINUTE_MS,
   /** Past the agreed time by this much, the search is given up. */
   searchGraceMs: 30 * MINUTE_MS,
+  /** A driver who has not set off this long after the agreed time loses the booking. */
+  noShowMs: 10 * MINUTE_MS,
+  /** Booking reveals the client's details, so it cannot be undone at will. */
+  maxReturnsPerDay: 3,
 };
 
 const fromNow = (ms: number): Date => new Date(Date.now() + ms);
@@ -173,6 +177,16 @@ export class ServicesService implements OnModuleInit {
   // Scheduled moves nobody booked get the normal search as their time approaches.
   @Cron(CronExpression.EVERY_MINUTE)
   async launchDueSearches(): Promise<void> {
+    const noShows = await this.serviceModel.find({
+      status: ServiceStatus.BOOKED,
+      scheduledAt: { $lt: fromNow(-SCHEDULING.noShowMs) },
+    }).select('_id driverId').lean();
+    for (const { _id, driverId } of noShows) {
+      this.logger.warn(`[scheduled] driver ${driverId} did not set off for ${_id}`);
+      await this.releaseBooking(String(_id), driverId!, true).catch((err: Error) =>
+        this.logger.error(`[scheduled] booking ${_id} not released: ${err.message}`));
+    }
+
     const due = await this.serviceModel.find({
       status: ServiceStatus.SCHEDULED,
       scheduledAt: { $lte: fromNow(SCHEDULING.searchLeadMs) },
@@ -213,7 +227,8 @@ export class ServicesService implements OnModuleInit {
     const { scheduledAt } = createServiceDto;
     if (scheduledAt) {
       const notice = new Date(scheduledAt).getTime() - Date.now();
-      if (notice < SCHEDULING.minNoticeMs || notice > SCHEDULING.maxNoticeMs) {
+      // Written so that an unreadable date (NaN) is rejected too.
+      if (!(notice >= SCHEDULING.minNoticeMs && notice <= SCHEDULING.maxNoticeMs)) {
         throw new BadRequestException('Programa el trasteo entre 2 horas y 60 días después de este momento');
       }
     }
@@ -383,6 +398,7 @@ export class ServicesService implements OnModuleInit {
     const services = await this.serviceModel.find({
       status: ServiceStatus.SCHEDULED,
       scheduledAt: { $gt: new Date() },
+      'bookingReturns.driverId': { $ne: driverId },
       vehicleType: {
         $in: Object.values(ServiceType).filter((type) => this.getCompatibleDriverVehicleTypes(type).includes(vehicleType)),
       },
@@ -407,13 +423,29 @@ export class ServicesService implements OnModuleInit {
     if (!this.getCompatibleDriverVehicleTypes(service.vehicleType).includes(vehicleType)) {
       throw new ForbiddenException('Tu vehículo no es adecuado para este trasteo');
     }
+    const recentReturns = await this.serviceModel.countDocuments({
+      bookingReturns: { $elemMatch: { driverId, at: { $gt: fromNow(-24 * HOUR_MS) } } },
+    });
+    if (recentReturns >= SCHEDULING.maxReturnsPerDay) {
+      throw new ConflictException('Dejaste varios trasteos reservados sin hacer. Podrás reservar de nuevo mañana');
+    }
 
     const booked = await this.serviceModel.findOneAndUpdate(
-      { _id: id, status: ServiceStatus.SCHEDULED, scheduledAt: { $gt: new Date() } },
+      {
+        _id: id,
+        status: ServiceStatus.SCHEDULED,
+        scheduledAt: { $gt: new Date() },
+        'bookingReturns.driverId': { $ne: driverId },
+      },
       { $set: { status: ServiceStatus.BOOKED, driverId } },
       { new: true },
     ).exec();
     if (!booked) {
+      // A repeated request, for example because the first reply was lost.
+      const current = await this.findOne(id);
+      if (current.status === ServiceStatus.BOOKED && current.driverId === driverId) {
+        return current;
+      }
       throw new ConflictException('Este trasteo ya no está disponible');
     }
 
@@ -422,11 +454,14 @@ export class ServicesService implements OnModuleInit {
     const overlaps = await this.serviceModel.exists({
       _id: { $ne: booked._id },
       driverId,
-      status: ServiceStatus.BOOKED,
+      status: { $in: [ServiceStatus.BOOKED, ...ACTIVE_TRIP_STATUSES] },
       scheduledAt: {
         $gt: new Date(at - SCHEDULING.bookingGapMs),
         $lt: new Date(at + SCHEDULING.bookingGapMs),
       },
+    }).catch(async (err) => {
+      await this.returnToOpenList(id, driverId);
+      throw err;
     });
     if (overlaps) {
       await this.returnToOpenList(id, driverId);
@@ -444,8 +479,16 @@ export class ServicesService implements OnModuleInit {
   /** The driver cannot make it: the move is open again for others. */
   async giveBackBooking(id: string, driverId: string): Promise<{ serviceId: string; status: ServiceStatus }> {
     await this.findOne(id);
-    if (!(await this.returnToOpenList(id, driverId))) {
+    if (!(await this.releaseBooking(id, driverId, true))) {
       throw new ConflictException('Este trasteo no está reservado por ti o ya empezó');
+    }
+    return { serviceId: id, status: ServiceStatus.SCHEDULED };
+  }
+
+  /** Opens a booked move to others and tells the client. False if the driver no longer had it. */
+  private async releaseBooking(id: string, driverId: string, driverFailed: boolean): Promise<boolean> {
+    if (!(await this.returnToOpenList(id, driverId, driverFailed))) {
+      return false;
     }
     this.servicesGateway.removeDriverFromService(id, driverId);
     this.servicesGateway.broadcastServiceUpdate(id, {
@@ -453,13 +496,17 @@ export class ServicesService implements OnModuleInit {
       status: ServiceStatus.SCHEDULED,
       event: 'bookingReturned',
     });
-    return { serviceId: id, status: ServiceStatus.SCHEDULED };
+    return true;
   }
 
-  private async returnToOpenList(id: string, driverId: string): Promise<boolean> {
+  private async returnToOpenList(id: string, driverId: string, driverFailed = false): Promise<boolean> {
     const { modifiedCount } = await this.serviceModel.updateOne(
       { _id: id, driverId, status: ServiceStatus.BOOKED },
-      { $set: { status: ServiceStatus.SCHEDULED }, $unset: { driverId: 1 } },
+      {
+        $set: { status: ServiceStatus.SCHEDULED },
+        $unset: { driverId: 1 },
+        ...(driverFailed ? { $push: { bookingReturns: { driverId, at: new Date() } } } : {}),
+      },
     );
     return modifiedCount > 0;
   }
@@ -972,7 +1019,7 @@ export class ServicesService implements OnModuleInit {
       await this.syncDriverAvailability(driverId, false);
       const bookings = await this.serviceModel.find({ driverId, status: ServiceStatus.BOOKED }).select('_id').lean();
       for (const { _id } of bookings) {
-        await this.giveBackBooking(String(_id), driverId);
+        await this.releaseBooking(String(_id), driverId, false);
       }
     }
     return updated;
@@ -1046,6 +1093,7 @@ export class ServicesService implements OnModuleInit {
       const radiusMeters = this.assignmentRadiiMeters[radiusIndex];
       const excludedDriverIds = new Set([
         ...(await this.driversWithBookingSoon()),
+        ...(await this.serviceModel.distinct('bookingReturns.driverId', { _id: serviceId })).map(String),
         ...(service.assignment?.offeredDriverIds ?? []),
         ...(service.assignment?.rejectedDriverIds ?? []),
         ...(service.assignment?.expiredDriverIds ?? []),

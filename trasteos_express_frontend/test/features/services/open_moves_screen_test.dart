@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:trasteos_express_frontend/core/di/injection_container.dart';
+import 'package:trasteos_express_frontend/core/utils/schedule_label.dart';
 import 'package:trasteos_express_frontend/features/services/data/open_move.dart';
 import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/services/presentation/screens/open_moves_screen.dart';
@@ -17,9 +18,10 @@ void main() {
     sl.registerSingleton<ServicesRemoteDatasource>(datasource = MockDatasource());
   });
 
+  final date = DateTime.now().add(const Duration(days: 10));
   final move = OpenMove.fromJson({
     'serviceId': 's1',
-    'scheduledAt': '2027-01-15T13:00:00.000Z',
+    'scheduledAt': date.toUtc().toIso8601String(),
     'originArea': 'Calle 45, Chapinero',
     'destinationArea': 'Carrera 7, Usaquén',
     'totalPrice': 320000,
@@ -54,7 +56,7 @@ void main() {
     when(() => datasource.listOpen()).thenAnswer((_) async => [move]);
     when(() => datasource.book('s1')).thenAnswer((_) async {});
     await show(tester);
-    expect(find.textContaining('15 ene'), findsOneWidget);
+    expect(find.text(scheduleLabel(date)), findsOneWidget);
     expect(find.text('Recogida: piso 3 sin ascensor'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await book(tester);

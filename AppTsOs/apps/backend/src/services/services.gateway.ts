@@ -69,6 +69,8 @@ export class ServicesGateway implements OnGatewayInit, OnGatewayConnection {
   }
 
   handleConnection(client: AppSocket) {
+    const user = client.data?.user as AuthenticatedUser | undefined;
+    if (user) client.join(this.getUserRoom(user.userId));
     this.logger.log(`Client connected: ${client.id} (user ${client.data?.user?.userId})`);
   }
 
@@ -143,7 +145,12 @@ export class ServicesGateway implements OnGatewayInit, OnGatewayConnection {
 
   /** Stops sending a service to a driver who no longer has it. */
   removeDriverFromService(serviceId: string, driverId: string) {
-    this.server.in(this.getDriverRoom(driverId)).socketsLeave(serviceId);
+    this.server.in(this.getUserRoom(driverId)).socketsLeave(serviceId);
+  }
+
+  /** Every connection of a user, whatever rooms the app chose to join. */
+  private getUserRoom(userId: string): string {
+    return `user:${userId}`;
   }
 
   broadcastDriverAssigned(serviceId: string, payload: DriverAssignedPayload) {
