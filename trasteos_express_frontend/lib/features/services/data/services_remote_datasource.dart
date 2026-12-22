@@ -23,6 +23,9 @@ class ServicesRemoteDatasource {
   Future<void> updateStatus(String id, ServiceStatus status) =>
       apiClient.dio.patch('/services/$id/status', data: {'status': status.value});
 
+  /// Cancels an own service. The server refuses once loading has started.
+  Future<void> cancel(String id) => apiClient.dio.post('/services/$id/cancel');
+
   Future<void> sendDriverLocation({
     required double latitude,
     required double longitude,

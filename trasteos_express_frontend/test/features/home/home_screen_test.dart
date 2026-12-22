@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -12,8 +13,11 @@ import 'package:trasteos_express_frontend/features/auth/presentation/cubit/auth_
 import 'package:trasteos_express_frontend/features/home/presentation/screens/home_screen.dart';
 import 'package:trasteos_express_frontend/features/maps/presentation/widgets/search_bar_widget.dart';
 import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
+import 'package:trasteos_express_frontend/features/socket/data/socket_service.dart';
 
 class MockDatasource extends Mock implements ServicesRemoteDatasource {}
+
+class MockSocketService extends Mock implements SocketService {}
 
 class MockGetCachedUser extends Mock implements GetCachedUserUseCase {}
 
@@ -42,7 +46,7 @@ const driver = UserEntity(
 );
 
 void main() {
-  Future<void> showHome(WidgetTester tester, UserEntity user) async {
+  Future<void> showHome(WidgetTester tester, UserEntity user, {SocketService? socket}) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -53,6 +57,7 @@ void main() {
     final datasource = MockDatasource();
     when(() => datasource.list()).thenAnswer((_) async => []);
     sl.registerSingleton<ServicesRemoteDatasource>(datasource);
+    if (socket != null) sl.registerSingleton<SocketService>(socket);
     final getCachedUser = MockGetCachedUser();
     when(() => getCachedUser()).thenAnswer((_) async => Right(user));
     sl.registerSingleton<GetCachedUserUseCase>(getCachedUser);
@@ -94,6 +99,35 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('No disponible').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the driver is told when the client cancels, even with availability off', (tester) async {
+    final updates = StreamController<Map<String, dynamic>>.broadcast();
+    addTearDown(updates.close);
+    final socket = MockSocketService();
+    when(() => socket.serviceUpdatedStream).thenAnswer((_) => updates.stream);
+    when(() => socket.driverLocationStream).thenAnswer((_) => const Stream.empty());
+    when(() => socket.driverOfferStream).thenAnswer((_) => const Stream.empty());
+    when(() => socket.connectionStateStream).thenAnswer((_) => const Stream.empty());
+    when(() => socket.isConnected).thenReturn(true);
+
+    // A driver on a trip is not available, and may have just reopened the app.
+    await showHome(tester, driver, socket: socket);
+    verify(() => socket.joinDriver('d1')).called(1);
+
+    updates.add({'serviceId': 's1', 'status': 'CANCELLED', 'event': 'cancelledByClient'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('El cliente canceló el trasteo'), findsOneWidget);
+    await tester.tap(find.text('Entendido'));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Other updates of the same trip do not repeat the notice.
+    updates.add({'serviceId': 's2', 'status': 'DRIVER_ACCEPTED'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('El cliente canceló el trasteo'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

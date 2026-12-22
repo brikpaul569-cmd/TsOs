@@ -191,6 +191,53 @@ void main() {
     expect(cubit.state.isUpdating, isFalse);
   });
 
+  group('cancelling', () {
+    setUp(() {
+      when(() => getCachedUser()).thenAnswer((_) async => Right(userWith('client')));
+      when(() => datasource.getById('s1')).thenAnswer((_) async => tripWith('DRIVER_ACCEPTED'));
+    });
+
+    test('ends the trip', () async {
+      when(() => datasource.cancel('s1')).thenAnswer((_) async {});
+      await cubit.load();
+      await cubit.cancel();
+      verify(() => datasource.cancel('s1')).called(1);
+      expect(cubit.state.trip!.status, ServiceStatus.cancelled);
+      expect(cubit.state.isUpdating, isFalse);
+    });
+
+    test('too late: shows the real status and why', () async {
+      final request = RequestOptions(path: '/');
+      when(() => datasource.cancel('s1')).thenThrow(DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 409, data: {'message': 'La carga ya empezó'}),
+      ));
+      await cubit.load();
+      when(() => datasource.getById('s1')).thenAnswer((_) async => tripWith('LOADING'));
+      await cubit.cancel();
+      expect(cubit.state.trip!.status, ServiceStatus.loading);
+      expect(cubit.state.error, 'La carga ya empezó');
+      expect(cubit.state.isUpdating, isFalse);
+    });
+
+    test('is not reported as failed when only the reply is lost', () async {
+      when(() => datasource.cancel('s1')).thenThrow(Exception('timeout'));
+      await cubit.load();
+      when(() => datasource.getById('s1')).thenAnswer((_) async => tripWith('CANCELLED'));
+      await cubit.cancel();
+      expect(cubit.state.trip!.status, ServiceStatus.cancelled);
+      expect(cubit.state.error, isNull);
+    });
+
+    test('a late event does not bring the trip back', () async {
+      when(() => datasource.cancel('s1')).thenAnswer((_) async {});
+      await cubit.load();
+      await cubit.cancel();
+      events.add({'serviceId': 's1', 'status': 'DRIVER_ACCEPTED', 'event': 'driverAccepted'});
+      expect(cubit.state.trip!.status, ServiceStatus.cancelled);
+    });
+  });
+
   test('driver steps lead from assignment to completion', () {
     final path = <ServiceStatus>[];
     for (ServiceStatus? s = ServiceStatus.driverAssigned; s != null; s = s.nextForDriver) {

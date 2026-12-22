@@ -72,6 +72,15 @@ class HomeScreen extends StatelessWidget {
                     }
                   },
                 ),
+                if (isDriver)
+                  BlocListener<SocketCubit, SocketState>(
+                    listenWhen: (previous, current) =>
+                        current is SocketConnected &&
+                        current.lastServiceUpdate?['event'] == 'cancelledByClient' &&
+                        current.lastServiceUpdate !=
+                            (previous is SocketConnected ? previous.lastServiceUpdate : null),
+                    listener: (context, _) => _showCancelledByClient(context),
+                  ),
               ],
               child: HomeShell(
                 user: user,
@@ -89,6 +98,18 @@ class HomeScreen extends StatelessWidget {
     );
   }
 }
+
+/// A dialog, not a passing message: the driver may be looking at the road or at another app.
+void _showCancelledByClient(BuildContext context) => showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('El cliente canceló el trasteo'),
+        content: const Text('Ya no tienes que hacer este viaje.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Entendido')),
+        ],
+      ),
+    );
 
 class _DriverHomeScaffold extends StatelessWidget {
   final UserEntity user;
@@ -226,10 +247,9 @@ class _DriverContentState extends State<_DriverContent> {
   @override
   void initState() {
     super.initState();
-    if (widget.user.available == true) {
-      context.read<SocketCubit>().connectAndJoinDriver(widget.user.id);
-      _startPublishing();
-    }
+    // Also when unavailable: a driver on a trip must hear that it was cancelled.
+    context.read<SocketCubit>().connectAndJoinDriver(widget.user.id);
+    if (widget.user.available == true) _startPublishing();
   }
 
   /// Without a position the backend never offers trips, so say so instead of failing silently.

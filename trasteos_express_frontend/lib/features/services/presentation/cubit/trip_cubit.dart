@@ -96,18 +96,29 @@ class TripCubit extends Cubit<TripState> {
   /// Moves the trip to its next step. Only offered to the assigned driver.
   Future<void> advance() async {
     final next = state.trip?.status.nextForDriver;
-    if (next == null || state.isUpdating) return;
+    if (next == null) return;
+    await _change(next, () => datasource.updateStatus(serviceId, next));
+  }
+
+  /// Ends the trip at the client's request. The server decides if it is still in time.
+  Future<void> cancel() => _change(ServiceStatus.cancelled, () => datasource.cancel(serviceId));
+
+  Future<void> _change(ServiceStatus result, Future<void> Function() send) async {
+    if (state.trip == null || state.isUpdating) return;
     emit(state.copyWith(isUpdating: true));
     try {
-      await datasource.updateStatus(serviceId, next);
+      await send();
       if (isClosed) return;
       _events++;
-      emit(state.copyWith(trip: state.trip!.copyWith(status: next), isUpdating: false));
+      emit(state.copyWith(trip: state.trip!.copyWith(status: result), isUpdating: false));
     } catch (e) {
       // The server may have applied it before the failure: show the real status.
       if (isClosed) return;
       await load();
-      if (!isClosed) emit(state.copyWith(isUpdating: false, error: apiErrorMessage(e)));
+      if (isClosed) return;
+      // A cancelled trip explains itself, whoever cancelled it.
+      final cancelled = state.trip!.status == ServiceStatus.cancelled;
+      emit(state.copyWith(isUpdating: false, error: cancelled ? null : apiErrorMessage(e)));
     }
   }
 
@@ -115,7 +126,8 @@ class TripCubit extends Cubit<TripState> {
     final trip = state.trip;
     if (event['serviceId'] != serviceId) return;
     _events++;
-    if (trip == null) return;
+    // Nothing follows an ended trip: this event was sent before it ended.
+    if (trip == null || trip.status.isTerminal) return;
     final driver = event['driver'];
     emit(state.copyWith(
       trip: trip.copyWith(

@@ -48,6 +48,17 @@ enum ServiceStatus {
   /// Being searched, assigned or executed right now.
   bool get isActive => !isTerminal && this != ServiceStatus.created;
 
+  /// The client may still cancel: nothing has been loaded yet. Mirrors the backend.
+  bool get clientCanCancel => switch (this) {
+        ServiceStatus.created ||
+        ServiceStatus.searchingDriver ||
+        ServiceStatus.driverAssigned ||
+        ServiceStatus.driverAccepted ||
+        ServiceStatus.driverArrived =>
+          true,
+        _ => false,
+      };
+
   /// Loaded and heading to, or at, the destination.
   bool get isDelivering => this == ServiceStatus.inTransit || this == ServiceStatus.unloading;
 
@@ -122,6 +133,7 @@ enum ServiceStatus {
         ServiceStatus.loading => 'Inicia el viaje cuando todo esté cargado',
         ServiceStatus.inTransit => 'Lleva la carga al destino',
         ServiceStatus.unloading => 'Finaliza cuando hayas entregado todo',
+        ServiceStatus.cancelled => 'Ya no tienes que hacer este viaje',
         _ => description,
       };
 }

@@ -79,8 +79,7 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                     title: state.isDriver ? trip.status.driverLabel : trip.status.displayLabel,
                     description: state.isDriver ? trip.status.driverDescription : trip.status.description,
                     price: trip.totalPrice,
-                    // Drivers do not need their own contact card.
-                    driverInfo: state.isDriver ? null : trip.driver,
+                    contact: _contactOf(trip, isDriver: state.isDriver),
                     nextStop: state.isDriver && trip.status.isActive ? _NextStop(trip: trip) : null,
                     action: state.isDriver && trip.status.nextForDriver != null
                         ? _PanelAction(
@@ -94,7 +93,14 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                                 isLoading: false,
                                 onPressed: () => _leave(context),
                               )
-                            : null,
+                            : !state.isDriver && trip.status.clientCanCancel
+                                ? _PanelAction(
+                                    label: 'Cancelar trasteo',
+                                    secondary: true,
+                                    isLoading: state.isUpdating,
+                                    onPressed: () => _confirmCancel(context, trip.status),
+                                  )
+                                : null,
                     expanded: _panelExpanded,
                     onExpand: (expanded) => setState(() => _panelExpanded = expanded),
                   ),
@@ -112,6 +118,53 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
 void _leave(BuildContext context) {
   final navigator = Navigator.of(context);
   navigator.canPop() ? navigator.pop() : context.go('/home');
+}
+
+/// The other side of the trip: the driver for the client, the client for the driver.
+Widget? _contactOf(Trip trip, {required bool isDriver}) {
+  if (isDriver) {
+    final client = trip.client;
+    if (client == null || !trip.status.isActive) return null;
+    return _ContactRow(
+      name: client['name']?.toString() ?? 'Cliente',
+      phone: client['phone']?.toString(),
+      callTooltip: 'Llamar al cliente',
+    );
+  }
+  final driver = trip.driver;
+  if (driver == null) return null;
+  final plate = (driver['vehicle'] as Map?)?['plate'] ?? driver['vehiclePlate'];
+  return _ContactRow(
+    name: driver['name']?.toString() ?? 'Conductor asignado',
+    detail: plate == null ? null : 'Placa: $plate',
+    phone: driver['phone']?.toString(),
+    callTooltip: 'Llamar al conductor',
+  );
+}
+
+Future<void> _confirmCancel(BuildContext context, ServiceStatus status) async {
+  final cubit = context.read<TripCubit>();
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('¿Cancelar el trasteo?'),
+      content: Text(switch (status) {
+        ServiceStatus.driverAccepted => 'Tu conductor ya va en camino. Le avisaremos que cancelaste.',
+        ServiceStatus.driverArrived => 'Tu conductor ya llegó. Le avisaremos que cancelaste.',
+        ServiceStatus.driverAssigned => 'Le avisaremos a tu conductor que cancelaste.',
+        _ => 'Dejaremos de buscar conductor.',
+      }),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          style: TextButton.styleFrom(foregroundColor: AppColors.error),
+          child: const Text('Sí, cancelar'),
+        ),
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('No, continuar')),
+      ],
+    ),
+  );
+  if (confirmed == true && !cubit.isClosed) await cubit.cancel();
 }
 
 /// Turn-by-turn directions to the place the driver goes to now.
@@ -176,14 +229,22 @@ class _PanelAction extends StatelessWidget {
   final String label;
   final bool isLoading;
   final VoidCallback onPressed;
+  final bool secondary;
 
-  const _PanelAction({required this.label, required this.isLoading, required this.onPressed});
+  const _PanelAction({
+    required this.label,
+    required this.isLoading,
+    required this.onPressed,
+    this.secondary = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
-      child: AppButton(label: label, isLoading: isLoading, onPressed: onPressed),
+      child: secondary
+          ? AppButton.secondary(label: label, isLoading: isLoading, onPressed: onPressed)
+          : AppButton(label: label, isLoading: isLoading, onPressed: onPressed),
     );
   }
 }
@@ -271,7 +332,7 @@ class _StatusPanel extends StatelessWidget {
   final String title;
   final String description;
   final num price;
-  final Map<String, dynamic>? driverInfo;
+  final Widget? contact;
   final Widget? nextStop;
   final Widget? action;
   final bool expanded;
@@ -282,7 +343,7 @@ class _StatusPanel extends StatelessWidget {
     required this.title,
     required this.description,
     required this.price,
-    required this.driverInfo,
+    this.contact,
     this.nextStop,
     this.action,
     required this.expanded,
@@ -392,7 +453,7 @@ class _StatusPanel extends StatelessWidget {
                     ],
                   ),
                 ),
-                  if (driverInfo != null) _DriverInfoRow(info: driverInfo!).animate().fadeIn(duration: 300.ms),
+                  if (contact != null) contact!.animate().fadeIn(duration: 300.ms),
                   if (nextStop != null) nextStop!,
                   AnimatedSize(
                     duration: 350.ms,
@@ -501,17 +562,17 @@ class _NextStop extends StatelessWidget {
   }
 }
 
-class _DriverInfoRow extends StatelessWidget {
-  final Map<String, dynamic> info;
-  const _DriverInfoRow({required this.info});
+/// Name and phone of the other side of the trip, with a button to call.
+class _ContactRow extends StatelessWidget {
+  final String name;
+  final String? detail;
+  final String? phone;
+  final String callTooltip;
+
+  const _ContactRow({required this.name, required this.phone, required this.callTooltip, this.detail});
 
   @override
   Widget build(BuildContext context) {
-    final name = info['name']?.toString() ?? 'Conductor asignado';
-    final phone = info['phone']?.toString();
-    final vehicle = info['vehicle'] as Map?;
-    final plate = vehicle?['plate']?.toString() ?? info['vehiclePlate']?.toString();
-
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
       padding: const EdgeInsets.all(12),
@@ -529,10 +590,9 @@ class _DriverInfoRow extends StatelessWidget {
               children: [
                 Text(name,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Colors.white)),
-                if (plate != null || phone != null)
+                if (detail != null || phone != null)
                   Text(
-                    [if (plate != null) 'Placa: $plate', if (phone != null) phone]
-                        .join(' · '),
+                    [detail, phone].nonNulls.join(' · '),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.accent),
                   ),
               ],
@@ -552,7 +612,7 @@ class _DriverInfoRow extends StatelessWidget {
                     messenger.showSnackBar(SnackBar(content: Text('Llama al $phone')));
                   }
                 },
-                tooltip: 'Llamar al conductor',
+                tooltip: callTooltip,
               ),
             ),
         ],
@@ -607,8 +667,10 @@ class _ServiceStepper extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppColors.error),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      'El proceso se ha detenido. Por favor intenta solicitar un nuevo servicio más tarde.',
+                    Text(
+                      currentStatus == ServiceStatus.cancelled
+                          ? 'Este trasteo no continuará.'
+                          : 'El proceso se ha detenido. Por favor intenta solicitar un nuevo servicio más tarde.',
                     ),
                   ],
                 ),

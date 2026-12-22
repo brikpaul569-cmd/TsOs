@@ -26,6 +26,7 @@ void main() {
         'status': status,
         'driverId': 'd1',
         'driver': {'name': 'Luis Mora', 'phone': '300'},
+        'client': {'name': 'Ana Ruiz', 'phone': '311'},
         'origin': {'coordinates': [-74.08, 4.6]},
         'destination': {'coordinates': [-74.07, 4.7]},
         'originAddress': 'Calle 45',
@@ -37,6 +38,8 @@ void main() {
     expect(directionsUri(trip('DRIVER_ACCEPTED')).queryParameters['destination'], '4.6,-74.08');
     expect(directionsUri(trip('IN_TRANSIT')).queryParameters['destination'], '4.7,-74.07');
   });
+
+  late MockDatasource services;
 
   Future<void> show(
     WidgetTester tester,
@@ -53,7 +56,7 @@ void main() {
     await sl.reset();
     await initializeDependencies();
     sl.allowReassignment = true;
-    final services = MockDatasource();
+    services = MockDatasource();
     when(() => services.getById('s1')).thenAnswer((_) async => trip(status));
     sl.registerSingleton<ServicesRemoteDatasource>(services);
     final maps = MockMapsDatasource();
@@ -130,6 +133,63 @@ void main() {
     expect(tester.takeException(), isNull);
     await drag(120);
     expect(find.text('Cargando muebles'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('each side sees how to reach the other', (tester) async {
+    await show(tester, 'DRIVER_ACCEPTED', userId: 'd1');
+    expect(find.text('Ana Ruiz'), findsOneWidget);
+    expect(find.byTooltip('Llamar al cliente').hitTestable(), findsOneWidget);
+    expect(find.text('Luis Mora'), findsNothing);
+    expect(find.text('Cancelar trasteo'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+
+    await show(tester, 'DRIVER_ACCEPTED', userId: 'c1');
+    expect(find.byTooltip('Llamar al conductor').hitTestable(), findsOneWidget);
+    expect(find.text('Ana Ruiz'), findsNothing);
+    await close(tester);
+
+    // The number is not needed once the trip is over.
+    await show(tester, 'CANCELLED', userId: 'd1');
+    expect(find.text('Ana Ruiz'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('the client cancels only after confirming', (tester) async {
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    await show(tester, 'DRIVER_ACCEPTED', userId: 'c1');
+    when(() => services.cancel('s1')).thenAnswer((_) async {});
+    await tester.tap(find.text('Cancelar trasteo'));
+    await settle();
+    expect(find.textContaining('ya va en camino'), findsOneWidget);
+    await tester.tap(find.text('No, continuar'));
+    await settle();
+    verifyNever(() => services.cancel(any()));
+
+    await tester.tap(find.text('Cancelar trasteo'));
+    await settle();
+    await tester.tap(find.text('Sí, cancelar'));
+    await settle();
+    verify(() => services.cancel('s1')).called(1);
+    expect(find.text('Cancelado'), findsOneWidget);
+    expect(find.text('Volver al inicio'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('cancelling is offered until loading starts', (tester) async {
+    for (final status in ['SEARCHING_DRIVER', 'DRIVER_ARRIVED']) {
+      await show(tester, status, userId: 'c1');
+      expect(find.text('Cancelar trasteo').hitTestable(), findsOneWidget, reason: status);
+      await close(tester);
+    }
+    await show(tester, 'LOADING', userId: 'c1');
+    expect(find.text('Cancelar trasteo'), findsNothing);
     await close(tester);
   });
 
