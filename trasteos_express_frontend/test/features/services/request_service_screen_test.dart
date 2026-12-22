@@ -15,12 +15,13 @@ class MockDio extends Mock implements Dio {}
 void main() {
   late List<Completer<Response<dynamic>>> quotes;
   late List<Map<String, dynamic>> sent;
+  late MockDio dio;
 
   setUp(() async {
     await sl.reset();
     quotes = [];
     sent = [];
-    final dio = MockDio();
+    dio = MockDio();
     when(() => dio.post<dynamic>('/services/quote', data: any(named: 'data'))).thenAnswer((call) {
       sent.add(call.namedArguments[#data] as Map<String, dynamic>);
       quotes.add(Completer());
@@ -86,6 +87,9 @@ void main() {
     expect(find.textContaining('180.000'), findsOneWidget);
 
     await tester.tap(find.text('Continuar'));
+    await settle(tester);
+    expect(find.text('¿Cómo es el acceso?'), findsOneWidget);
+    await tester.tap(find.text('Continuar'));
     await tester.pump();
     quotes[1].complete(quote(210000));
     await settle(tester);
@@ -105,16 +109,89 @@ void main() {
     await tester.tap(find.text('Continuar'));
     await settle(tester);
     await tester.tap(find.text('Continuar'));
+    await settle(tester);
+    await tester.tap(find.text('Continuar'));
     await tester.pump();
     quotes[1].completeError(DioException(requestOptions: RequestOptions()));
     await settle(tester);
-    expect(find.text('¿Qué vas a llevar?'), findsOneWidget);
+    expect(find.text('¿Cómo es el acceso?'), findsOneWidget);
 
     await tester.tap(find.text('Continuar'));
     await tester.pump();
     quotes[2].complete(quote(210000));
     await settle(tester);
     expect(find.text('Revisa y confirma'), findsOneWidget);
+  });
+
+  testWidgets('floors, large items and notes reach the price, the summary and the server', (tester) async {
+    when(() => dio.post<dynamic>('/services', data: any(named: 'data')))
+        .thenThrow(DioException(requestOptions: RequestOptions()));
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.pump();
+      await tester.tap(target);
+      await settle(tester);
+    }
+
+    await open(tester);
+    quotes.last.complete(quote(180000));
+    await settle(tester);
+    await tap(find.text('1'));
+    quotes.last.complete(quote(225000));
+    await settle(tester);
+    await tap(find.text('Continuar'));
+
+    await tap(find.text('Cama'));
+    await tap(find.text('Cama × 1'));
+    await tap(find.text('Nevera'));
+    await tap(find.byTooltip('Quitar: Nevera'));
+    expect(find.text('Cama × 2'), findsOneWidget);
+    expect(find.text('Nevera'), findsOneWidget);
+    await tap(find.text('Continuar'));
+
+    // Nothing to ask about an elevator at street level.
+    expect(find.text('Tiene ascensor'), findsNothing);
+    await tap(find.byTooltip('Subir: Piso de entrega'));
+    await tap(find.byTooltip('Subir: Piso de entrega'));
+    expect(find.text('Tiene ascensor'), findsOneWidget);
+    expect(sent.last, containsPair('floorDestination', 3));
+    expect(sent.last, containsPair('elevatorDestination', false));
+    await tester.enterText(find.byType(TextField), 'Entrada por la calle 12');
+    quotes.last.complete(quote(260000));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Continuar'));
+    await tester.pump();
+    quotes.last.complete(Response<dynamic>(requestOptions: RequestOptions(), data: <String, dynamic>{
+      'estimatedPrice': 260000,
+      'helpersCount': 1,
+      'helperFare': 45000,
+      'stairsFloors': 2,
+      'stairsSurcharge': 35000,
+    }));
+    await settle(tester);
+    expect(find.textContaining(RegExp(r'^2 pisos: .*35\.000')), findsOneWidget);
+    expect(find.text('Cama × 2'), findsOneWidget);
+
+    await tester.tap(find.text('Solicitar'));
+    await settle(tester);
+    final body = verify(() => dio.post<dynamic>('/services', data: captureAny(named: 'data'))).captured.single as Map;
+    expect(body['notes'], 'Entrada por la calle 12');
+    expect(body['inventory'], {
+      'rooms': 1,
+      'largeItems': [
+        {'type': 'Cama', 'quantity': 2},
+      ],
+      'boxesEstimated': 5,
+      'hasFragileItems': false,
+      'hasStairsOrigin': false,
+      'hasStairsDestination': true,
+      'floorOrigin': 1,
+      'floorDestination': 3,
+      'elevatorOrigin': false,
+      'elevatorDestination': false,
+    });
   });
 
   testWidgets('without a route it explains what is missing and asks for no price', (tester) async {

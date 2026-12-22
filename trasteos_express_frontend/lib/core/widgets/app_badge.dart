@@ -56,7 +56,9 @@ class AppPill extends StatelessWidget {
         children: [
           Icon(icon, color: AppColors.primary, size: 18),
           const SizedBox(width: 6),
-          Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AppColors.primary)),
+          Flexible(
+            child: Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AppColors.primary)),
+          ),
         ],
       ),
     );

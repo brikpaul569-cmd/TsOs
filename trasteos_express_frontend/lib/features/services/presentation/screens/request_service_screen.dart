@@ -9,6 +9,7 @@ import '../../../../core/di/injection_container.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../../core/utils/cargo_label.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/route_points.dart';
@@ -23,8 +24,9 @@ import '../../../../core/utils/vehicle_label.dart';
 ///
 /// Flujo:
 ///   1. Ruta y detalles (origen, destino, vehículo, ayudantes)
-///   2. Inventario (habitaciones, cajas, frágiles)
-///   3. Resumen y cotización → creación del servicio → búsqueda de conductor
+///   2. Inventario (habitaciones, cajas, objetos grandes, frágiles)
+///   3. Acceso (piso y ascensor en cada punto, notas para el conductor)
+///   4. Resumen y cotización → creación del servicio → búsqueda de conductor
 class RequestServiceScreen extends StatefulWidget {
   final LatLng? origin;
   final LatLng? destination;
@@ -60,6 +62,14 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   int _rooms = 1;
   int _boxes = 5;
   bool _hasFragile = false;
+  final Map<String, int> _largeItems = {};
+
+  // Acceso: el piso 1 está a nivel de calle
+  int _originFloor = 1;
+  int _destFloor = 1;
+  bool _originElevator = false;
+  bool _destElevator = false;
+  final TextEditingController _notesController = TextEditingController();
 
   // Estado de red
   bool _isLoading = false;
@@ -74,6 +84,24 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
 
   /// Same fares as the backend, only to label the options; the quote is authoritative.
   static const _helperFares = {'SMALL': 35000, 'MEDIUM': 45000, 'LARGE': 55000};
+
+  static const _largeItemTypes = [
+    'Nevera', 'Lavadora', 'Estufa', 'Cama', 'Sofá', 'Comedor', 'Armario', 'Escritorio', 'Televisor', 'Piano', //
+  ];
+  static const _maxFloor = 60;
+  static const _maxOfOneItem = 50;
+
+  /// Sent with the quote and stored with the service, so both have the same price.
+  Map<String, dynamic> get _access => {
+        'floorOrigin': _originFloor,
+        'floorDestination': _destFloor,
+        'elevatorOrigin': _originFloor > 1 && _originElevator,
+        'elevatorDestination': _destFloor > 1 && _destElevator,
+      };
+
+  List<Map<String, dynamic>> get _largeItemList => [
+        for (final MapEntry(key: type, value: quantity) in _largeItems.entries) {'type': type, 'quantity': quantity},
+      ];
 
   // Cliente HTTP inyectado por GetIt
   late final ApiClient _apiClient;
@@ -102,6 +130,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     _quoteDelay?.cancel();
     _originController.dispose();
     _destController.dispose();
+    _notesController.dispose();
     super.dispose();
   }
 
@@ -147,6 +176,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         'vehicleType': _vehicleType,
         'helpersCount': _helpersCount,
         'city': 'Bogotá',
+        ..._access,
       });
       // A newer request owns the result.
       if (!mounted || request != _quoteRequests) return false;
@@ -173,8 +203,10 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
       case 0:
         setState(() => _currentStep = 1);
       case 1:
+        setState(() => _currentStep = 2);
+      case 2:
         // Asked again: the rate depends on the time of day.
-        if (await _quoteService() && mounted && _currentStep == 1) setState(() => _currentStep = 2);
+        if (await _quoteService() && mounted && _currentStep == 2) setState(() => _currentStep = 3);
       default:
         await _confirmService();
     }
@@ -189,7 +221,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     }
   }
 
-  // ── Paso 3b: Crear servicio + iniciar búsqueda de conductor ─
+  // ── Paso 4b: Crear servicio + iniciar búsqueda de conductor ─
   Future<void> _confirmService() async {
     if (_quoteResult == null) return;
 
@@ -215,12 +247,14 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         'helpersCount': _helpersCount,
         'inventory': {
           'rooms': _rooms,
-          'largeItems': [],
+          'largeItems': _largeItemList,
           'boxesEstimated': _boxes,
           'hasFragileItems': _hasFragile,
-          'hasStairsOrigin': false,
-          'hasStairsDestination': false,
+          'hasStairsOrigin': _originFloor > 1 && !_originElevator,
+          'hasStairsDestination': _destFloor > 1 && !_destElevator,
+          ..._access,
         },
+        if (_notesController.text.trim().isNotEmpty) 'notes': _notesController.text.trim(),
       })).data['_id'] as String;
       final serviceId = _createdServiceId!;
 
@@ -254,7 +288,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['Elige tu vehículo', '¿Qué vas a llevar?', 'Revisa y confirma'];
+    const titles = ['Elige tu vehículo', '¿Qué vas a llevar?', '¿Cómo es el acceso?', 'Revisa y confirma'];
     return PopScope(
       canPop: _currentStep == 0 && !_isLoading,
       onPopInvokedWithResult: (didPop, _) {
@@ -269,14 +303,14 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           price: _quoteResult?['estimatedPrice'] as num?,
           isQuoting: _isQuoting,
           isSending: _isLoading,
-          label: _currentStep == 2 ? 'Solicitar' : 'Continuar',
+          label: _currentStep == 3 ? 'Solicitar' : 'Continuar',
           onPressed: _next,
         ),
         body: Column(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.md),
-              child: StepProgress(current: _currentStep, total: 3),
+              child: StepProgress(current: _currentStep, total: 4),
             ),
             // Banner de error global
             if (_errorMessage != null)
@@ -316,7 +350,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
                   children: [
                     Text(titles[_currentStep], style: Theme.of(context).textTheme.headlineMedium),
                     const SizedBox(height: AppSpacing.md),
-                    switch (_currentStep) { 0 => _buildStep1(), 1 => _buildStep2(), _ => _buildStep3() },
+                    switch (_currentStep) { 0 => _buildStep1(), 1 => _buildStep2(), 2 => _buildAccessStep(), _ => _buildSummaryStep() },
                   ],
                 ).animate().fadeIn(duration: 200.ms),
               ),
@@ -373,8 +407,10 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
 
   // ── STEP 2: Inventario ─────────────────────────────────────
   Widget _buildStep2() {
+    final text = Theme.of(context).textTheme;
     return AppCard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildCounterRow(
             'Habitaciones',
@@ -388,6 +424,14 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             _boxes,
             (val) => setState(() => _boxes = val),
             Icons.inventory_2_outlined,
+          ),
+          const Divider(height: 32),
+          Text('Objetos grandes', style: text.titleSmall),
+          Text('Toca para agregar; toca otra vez si llevas más de uno.', style: text.bodySmall),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            children: [for (final type in _largeItemTypes) _largeItemChip(type)],
           ),
           const Divider(height: 32),
           SwitchListTile(
@@ -408,8 +452,110 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     );
   }
 
-  // ── STEP 3: Resumen y Cotización (datos reales del backend) ─
-  Widget _buildStep3() {
+  Widget _largeItemChip(String type) {
+    final quantity = _largeItems[type] ?? 0;
+    return InputChip(
+      label: Text(quantity == 0 ? type : '$type × $quantity'),
+      selected: quantity > 0,
+      showCheckmark: false,
+      selectedColor: AppColors.accent,
+      onPressed: () => setState(() => _largeItems[type] = (quantity + 1).clamp(1, _maxOfOneItem)),
+      deleteButtonTooltipMessage: 'Quitar: $type',
+      onDeleted: quantity == 0
+          ? null
+          : () => setState(() => quantity == 1 ? _largeItems.remove(type) : _largeItems[type] = quantity - 1),
+    );
+  }
+
+  // ── STEP 3: Acceso ─────────────────────────────────────────
+  Widget _buildAccessStep() {
+    final text = Theme.of(context).textTheme;
+    final farePerFloor = _quoteResult?['stairsFarePerFloor'] as num?;
+    final climbs = (_originFloor > 1 && !_originElevator) || (_destFloor > 1 && !_destElevator);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _accessCard(
+          label: 'Piso de recogida',
+          address: _originController.text,
+          floor: _originFloor,
+          elevator: _originElevator,
+          onFloor: (floor) => _originFloor = floor,
+          onElevator: (value) => _originElevator = value,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        _accessCard(
+          label: 'Piso de entrega',
+          address: _destController.text,
+          floor: _destFloor,
+          elevator: _destElevator,
+          onFloor: (floor) => _destFloor = floor,
+          onElevator: (value) => _destElevator = value,
+        ),
+        if (climbs) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            _helpersCount == 0
+                ? 'No pediste ayudantes: subir y bajar las cosas corre por tu cuenta.'
+                : 'Sin ascensor se suma un valor por piso y ayudante'
+                    '${farePerFloor == null ? '' : ': ${formatCop(farePerFloor)}'}.',
+            style: text.bodySmall,
+          ),
+        ],
+        const SizedBox(height: AppSpacing.lg),
+        TextField(
+          controller: _notesController,
+          maxLength: 300,
+          minLines: 2,
+          maxLines: 4,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: 'Notas para el conductor (opcional)',
+            hintText: 'Entrada, parqueadero, otros objetos…',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _accessCard({
+    required String label,
+    required String address,
+    required int floor,
+    required bool elevator,
+    required ValueChanged<int> onFloor,
+    required ValueChanged<bool> onElevator,
+  }) {
+    final text = Theme.of(context).textTheme;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildCounterRow(
+            label,
+            floor,
+            (value) => _changeChoice(() => onFloor(value)),
+            Icons.stairs_outlined,
+            min: 1,
+            max: _maxFloor,
+            verbs: ('Bajar', 'Subir'),
+          ),
+          if (address.isNotEmpty)
+            Text(address, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+          if (floor > 1)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Tiene ascensor'),
+              value: elevator,
+              onChanged: (value) => _changeChoice(() => onElevator(value)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ── STEP 4: Resumen y Cotización (datos reales del backend) ─
+  Widget _buildSummaryStep() {
     if (_quoteResult == null) return const SizedBox.shrink();
 
     final q = _quoteResult!;
@@ -419,6 +565,9 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     final peakHourSurcharge = q['peakHourSurcharge'] ?? 0;
     final helpersCount = q['helpersCount'] ?? 0;
     final helperFare = q['helperFare'] ?? 0;
+    final stairsFloors = q['stairsFloors'] as num? ?? 0;
+    final stairsSurcharge = q['stairsSurcharge'] as num? ?? 0;
+    final largeItems = largeItemLabels(_largeItemList);
 
     return AppCard(
       child: Column(
@@ -437,6 +586,12 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             'Ayudantes',
             helpersCount == 0 ? 'Ninguno' : '$helpersCount × ${formatCop(helperFare as num)}',
           ),
+          if (stairsSurcharge > 0)
+            _summaryRow(
+              Icons.stairs_outlined,
+              'Escaleras',
+              '$stairsFloors ${stairsFloors == 1 ? 'piso' : 'pisos'}: + ${formatCop(stairsSurcharge)}',
+            ),
           if (peakHourSurcharge > 0)
             _summaryRow(Icons.trending_up_outlined, 'Hora pico', '+ ${formatCop(peakHourSurcharge as num)}'),
           _summaryRow(
@@ -444,6 +599,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             'Inventario',
             '$_rooms ${_rooms == 1 ? 'habitación' : 'habitaciones'}, $_boxes ${_boxes == 1 ? 'caja' : 'cajas'}',
           ),
+          if (largeItems.isNotEmpty) _summaryRow(Icons.chair_outlined, 'Grandes', largeItems.join(', ')),
         ],
       ),
     );
@@ -471,8 +627,11 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     String label,
     int value,
     Function(int) onChanged,
-    IconData icon,
-  ) {
+    IconData icon, {
+    int min = 0,
+    int? max,
+    (String, String) verbs = ('Quitar', 'Agregar'),
+  }) {
     return Row(
       children: [
         Icon(icon, color: AppColors.primary),
@@ -480,8 +639,8 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         Expanded(child: Text(label, style: Theme.of(context).textTheme.titleSmall)),
         IconButton(
           icon: const Icon(Icons.remove_circle_outline),
-          tooltip: 'Quitar: $label',
-          onPressed: value > 0 ? () => onChanged(value - 1) : null,
+          tooltip: '${verbs.$1}: $label',
+          onPressed: value > min ? () => onChanged(value - 1) : null,
         ),
         SizedBox(
           width: 32,
@@ -489,8 +648,8 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         ),
         IconButton(
           icon: const Icon(Icons.add_circle_outline, color: AppColors.primary),
-          tooltip: 'Agregar: $label',
-          onPressed: () => onChanged(value + 1),
+          tooltip: '${verbs.$2}: $label',
+          onPressed: max == null || value < max ? () => onChanged(value + 1) : null,
         ),
       ],
     );

@@ -32,6 +32,18 @@ void main() {
         'originAddress': 'Calle 45',
         'destinationAddress': 'Carrera 7',
         'totalPrice': 285000,
+        'notes': 'Entrada por la calle 12',
+        'inventory': {
+          'rooms': 2,
+          'boxesEstimated': 5,
+          'floorOrigin': 3,
+          'elevatorOrigin': false,
+          'floorDestination': 8,
+          'elevatorDestination': true,
+          'largeItems': [
+            {'type': 'Nevera', 'quantity': 1},
+          ],
+        },
       });
 
   test('directions lead to the pickup first and to the delivery once loaded', () {
@@ -153,6 +165,24 @@ void main() {
     // The number is not needed once the trip is over.
     await show(tester, 'CANCELLED', userId: 'd1');
     expect(find.text('Ana Ruiz'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('the driver sees the floor of the next stop, and the load when expanding', (tester) async {
+    await show(tester, 'DRIVER_ACCEPTED', userId: 'd1');
+    expect(find.text('Piso 3 sin ascensor'), findsOneWidget);
+    expect(find.text('Entrada por la calle 12'), findsNothing);
+    await tester.tap(find.text('Ve a la recogida'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('Entrada por la calle 12'), findsOneWidget);
+    expect(find.text('Nevera'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+
+    await show(tester, 'IN_TRANSIT', userId: 'd1');
+    expect(find.text('Piso 8 con ascensor'), findsOneWidget);
     await close(tester);
   });
 

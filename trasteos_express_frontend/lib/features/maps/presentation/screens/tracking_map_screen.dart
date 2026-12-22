@@ -9,6 +9,7 @@ import '../../../../core/enums/service_status.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/step_progress.dart';
+import '../../../../core/utils/cargo_label.dart';
 import '../../../../core/utils/currency.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
 import '../../../services/data/trip.dart';
@@ -81,6 +82,7 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                     price: trip.totalPrice,
                     contact: _contactOf(trip, isDriver: state.isDriver),
                     nextStop: state.isDriver && trip.status.isActive ? _NextStop(trip: trip) : null,
+                    details: state.isDriver ? _CargoDetails(trip: trip) : null,
                     action: state.isDriver && trip.status.nextForDriver != null
                         ? _PanelAction(
                             label: trip.status.driverActionLabel!,
@@ -334,6 +336,9 @@ class _StatusPanel extends StatelessWidget {
   final num price;
   final Widget? contact;
   final Widget? nextStop;
+
+  /// Only shown when expanded.
+  final Widget? details;
   final Widget? action;
   final bool expanded;
   final ValueChanged<bool> onExpand;
@@ -345,6 +350,7 @@ class _StatusPanel extends StatelessWidget {
     required this.price,
     this.contact,
     this.nextStop,
+    this.details,
     this.action,
     required this.expanded,
     required this.onExpand,
@@ -455,6 +461,7 @@ class _StatusPanel extends StatelessWidget {
                 ),
                   if (contact != null) contact!.animate().fadeIn(duration: 300.ms),
                   if (nextStop != null) nextStop!,
+                  if (expanded && details != null) details!,
                   AnimatedSize(
                     duration: 350.ms,
                     curve: Curves.easeInOutCubic,
@@ -504,6 +511,51 @@ class _StatusIcon extends StatelessWidget {
       };
 }
 
+/// What the driver has to carry, and what the client wants them to know.
+class _CargoDetails extends StatelessWidget {
+  final Trip trip;
+  const _CargoDetails({required this.trip});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final cargo = trip.inventory;
+    final rooms = cargo['rooms'];
+    final boxes = cargo['boxesEstimated'];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.md),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (trip.notes?.isNotEmpty ?? false) ...[
+              Text('Notas del cliente', style: text.titleMedium),
+              const SizedBox(height: AppSpacing.xs),
+              Text(trip.notes!, style: text.bodyMedium),
+              const SizedBox(height: AppSpacing.md),
+            ],
+            Text('Qué vas a llevar', style: text.titleMedium),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                if (rooms != null) AppPill(icon: Icons.bed_outlined, label: 'Habitaciones: $rooms'),
+                if (boxes != null) AppPill(icon: Icons.inventory_2_outlined, label: 'Cajas: $boxes'),
+                for (final item in largeItemLabels(cargo['largeItems']))
+                  AppPill(icon: Icons.chair_outlined, label: item),
+                if (cargo['hasFragileItems'] == true)
+                  const AppPill(icon: Icons.wine_bar_outlined, label: 'Objetos frágiles'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Where the driver has to go now, with turn-by-turn directions in the maps app.
 class _NextStop extends StatelessWidget {
   final Trip trip;
@@ -514,6 +566,9 @@ class _NextStop extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final delivering = trip.status.isDelivering;
     final address = delivering ? trip.destinationAddress : trip.originAddress;
+    final floor = delivering
+        ? floorLabel(trip.inventory['floorDestination'], trip.inventory['elevatorDestination'])
+        : floorLabel(trip.inventory['floorOrigin'], trip.inventory['elevatorOrigin']);
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
@@ -537,6 +592,7 @@ class _NextStop extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: text.titleSmall?.copyWith(color: Colors.white),
                 ),
+                if (floor != null) Text(floor, style: text.bodySmall?.copyWith(color: AppColors.accent)),
               ],
             ),
           ),

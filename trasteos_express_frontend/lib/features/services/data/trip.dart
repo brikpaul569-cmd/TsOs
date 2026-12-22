@@ -18,6 +18,10 @@ class Trip {
   /// Client's `name` and `phone`; only sent to the assigned driver while the trip is active.
   final Map<String, dynamic>? client;
 
+  /// What is moved and how each place is reached, as sent by the backend.
+  final Map<String, dynamic> inventory;
+  final String? notes;
+
   const Trip({
     required this.id,
     required this.status,
@@ -29,6 +33,8 @@ class Trip {
     this.driverId,
     this.driver,
     this.client,
+    this.inventory = const {},
+    this.notes,
   });
 
   factory Trip.fromJson(Map<String, dynamic> json) => Trip(
@@ -42,6 +48,8 @@ class Trip {
         driverId: json['driverId']?.toString(),
         driver: json['driver'] is Map ? Map<String, dynamic>.from(json['driver'] as Map) : null,
         client: json['client'] is Map ? Map<String, dynamic>.from(json['client'] as Map) : null,
+        inventory: json['inventory'] is Map ? Map<String, dynamic>.from(json['inventory'] as Map) : const {},
+        notes: json['notes']?.toString(),
       );
 
   Trip copyWith({ServiceStatus? status, String? driverId, Map<String, dynamic>? driver}) => Trip(
@@ -55,6 +63,8 @@ class Trip {
         driverId: driverId ?? this.driverId,
         driver: driver ?? this.driver,
         client: client,
+        inventory: inventory,
+        notes: notes,
       );
 }
 

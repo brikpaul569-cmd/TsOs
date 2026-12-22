@@ -6,6 +6,7 @@ import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
+import '../../../../core/utils/cargo_label.dart';
 import '../../../../core/utils/currency.dart';
 import '../../../../core/utils/vehicle_label.dart';
 import '../../../../core/widgets/app_badge.dart';
@@ -122,6 +123,9 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
     final destination = widget.offerData['destinationAddress'] ?? 'Destino desconocido';
     final price = widget.offerData['totalPrice'] ?? 0;
     final helpers = widget.offerData['helpersCount'] ?? 0;
+    final cargo = widget.offerData['inventorySummary'] as Map? ?? const {};
+    final pickupFloor = floorLabel(cargo['floorOrigin'], cargo['elevatorOrigin']);
+    final deliveryFloor = floorLabel(cargo['floorDestination'], cargo['elevatorDestination']);
 
     final text = Theme.of(context).textTheme;
     final urgent = _secondsLeft <= 5;
@@ -168,6 +172,14 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
                               _ => '$helpers ayudantes',
                             },
                           ),
+                          if (pickupFloor != null)
+                            AppPill(icon: Icons.stairs_outlined, label: 'Recogida: ${pickupFloor.toLowerCase()}'),
+                          if (deliveryFloor != null)
+                            AppPill(icon: Icons.stairs_outlined, label: 'Entrega: ${deliveryFloor.toLowerCase()}'),
+                          for (final item in largeItemLabels(cargo['largeItems']))
+                            AppPill(icon: Icons.chair_outlined, label: item),
+                          if (cargo['hasFragileItems'] == true)
+                            const AppPill(icon: Icons.wine_bar_outlined, label: 'Objetos frágiles'),
                         ],
                       ),
                     ],

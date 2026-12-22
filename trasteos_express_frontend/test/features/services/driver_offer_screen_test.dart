@@ -29,11 +29,24 @@ void main() {
         'totalPrice': 1285000,
         'helpersCount': 2,
         'vehicleType': 'MEDIUM',
+        'inventorySummary': {
+          'floorOrigin': 4,
+          'elevatorOrigin': false,
+          'floorDestination': 1,
+          'largeItems': [
+            {'type': 'Cama', 'quantity': 2},
+          ],
+          'hasFragileItems': true,
+        },
       }),
     ));
     await tester.pump(const Duration(seconds: 1));
 
     expect(tester.takeException(), isNull);
+    expect(find.text('Recogida: piso 4 sin ascensor'), findsOneWidget);
+    expect(find.textContaining('Entrega: piso'), findsNothing);
+    expect(find.text('Cama × 2'), findsOneWidget);
+    expect(find.text('Objetos frágiles'), findsOneWidget);
     expect(find.text('Aceptar').hitTestable(), findsOneWidget);
     expect(find.text('Rechazar').hitTestable(), findsOneWidget);
 

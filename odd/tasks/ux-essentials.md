@@ -17,8 +17,8 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 |----|-------|-------|--------|
 | T1 | S2-S4 | inline | done, 82ec598: backend cancellation and client contact |
 | T2 | S2-S4 | inline | done, c8c9eeb: app cancellation, contact card and notice to the driver |
-| T3 | S5-S6 | inline | in progress: backend stairs fare, item limits, notes, offer details |
-| T4 | S5-S6 | inline | pending: app access step, large items, notes, driver view |
+| T3 | S5-S6 | inline | done, cac5d16: backend stairs fare, item limits, notes, offer details |
+| T4 | S5-S6 | inline | done, in the commit that adds this line: app access step, large items, notes, driver view |
 
 Later phases, each to be agreed before it starts: date and time; push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
 
@@ -32,3 +32,6 @@ Later phases, each to be agreed before it starts: date and time; push notificati
 - Risk: item 4 (cancellation races with acceptance, driver steps and offers).
 - Review of develop..f757f44 (native, high, granted): approved with no blockers and acknowledged. Two warnings fixed test-first in the next commit: repeating a cancellation now frees a driver whose release failed, and a late reply no longer reopens an ended trip. Not applicable: restarting a search without drivers, which the backend refuses. The offer errors shown to drivers were translated to Spanish.
 - After the fixes: 31 unit, 36 e2e and 62 Flutter tests pass.
+- T3-T4: the server computes the stairs fare for the quote and again on creation. Floors are capped at 60, items at 30 kinds and 50 each, names at 60 characters, notes at 300. Tests written first and seen failing in the backend; the app tests were written first but only run after the code. GREEN: 37 unit, 43 e2e and 66 Flutter tests, analyzer and tsc clean.
+- The shared package changed: run `npm run build:shared` before starting the backend on another computer.
+- Risk: item 3 (the quote and offer contracts gain fields; older apps keep working because the new fields are optional).
