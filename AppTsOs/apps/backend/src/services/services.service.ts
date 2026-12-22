@@ -225,6 +225,10 @@ export class ServicesService implements OnModuleInit {
       const current = await this.findOne(id);
       const status = normalizeServiceStatus(current.status);
       if (status === ServiceStatus.CANCELLED) {
+        // Repairs a release that failed the first time, without touching a newer trip.
+        if (current.driverId && current.cancelledAt) {
+          await this.releaseDriver(current.driverId, current.cancelledAt);
+        }
         return current;
       }
       throw new ConflictException(
@@ -558,11 +562,12 @@ export class ServicesService implements OnModuleInit {
   /**
    * Puts a driver back on the market, unless they went offline or lost approval in the meantime.
    * Best effort: the trip change it follows is already saved and must still be announced.
+   * With `reservedUntil`, reservations made after that moment are kept.
    */
-  private async releaseDriver(driverId: string): Promise<void> {
+  private async releaseDriver(driverId: string, reservedUntil?: Date): Promise<void> {
     try {
       const released = await this.userModel.findOneAndUpdate(
-        { _id: driverId, role: UserRole.DRIVER, isApproved: true, isActiveDriver: true, reservedAt: { $ne: null } },
+        { _id: driverId, role: UserRole.DRIVER, isApproved: true, isActiveDriver: true, reservedAt: reservedUntil ? { $lte: reservedUntil } : { $ne: null } },
         { $set: { available: true }, $unset: { reservedAt: 1 } },
       ).exec();
       if (released) {

@@ -26,3 +26,5 @@ Later phases, each to be agreed before it starts: date and time, floor and eleva
 - T2: events that arrive after a trip has ended are ignored. The driver app now joins its own room even when unavailable, since a driver on a trip always is. Tests written before the code but not run red. GREEN: 61 Flutter tests, analyzer clean.
 - Not covered: with the app closed the driver is not told (needs push notifications). Cancelling is free and unlimited. The driver has no cancel button in the app, though the server allows it. Not tried on phones.
 - Risk: item 4 (cancellation races with acceptance, driver steps and offers).
+- Review of develop..f757f44 (native, high, granted): approved with no blockers and acknowledged. Two warnings fixed test-first in the next commit: repeating a cancellation now frees a driver whose release failed, and a late reply no longer reopens an ended trip. Not applicable: restarting a search without drivers, which the backend refuses. The offer errors shown to drivers were translated to Spanish.
+- After the fixes: 31 unit, 36 e2e and 62 Flutter tests pass.

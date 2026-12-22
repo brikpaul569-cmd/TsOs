@@ -110,7 +110,12 @@ class TripCubit extends Cubit<TripState> {
       await send();
       if (isClosed) return;
       _events++;
-      emit(state.copyWith(trip: state.trip!.copyWith(status: result), isUpdating: false));
+      // The trip may have ended while the reply was on its way.
+      final trip = state.trip!;
+      emit(state.copyWith(
+        trip: trip.status.isTerminal ? trip : trip.copyWith(status: result),
+        isUpdating: false,
+      ));
     } catch (e) {
       // The server may have applied it before the failure: show the real status.
       if (isClosed) return;

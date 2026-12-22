@@ -229,6 +229,18 @@ void main() {
       expect(cubit.state.error, isNull);
     });
 
+    test('a step answered late does not bring the trip back', () async {
+      final reply = Completer<void>();
+      when(() => datasource.updateStatus('s1', any())).thenAnswer((_) => reply.future);
+      await cubit.load();
+      final advancing = cubit.advance();
+      events.add({'serviceId': 's1', 'status': 'CANCELLED', 'event': 'cancelledByClient'});
+      reply.complete();
+      await advancing;
+      expect(cubit.state.trip!.status, ServiceStatus.cancelled);
+      expect(cubit.state.isUpdating, isFalse);
+    });
+
     test('a late event does not bring the trip back', () async {
       when(() => datasource.cancel('s1')).thenAnswer((_) async {});
       await cubit.load();

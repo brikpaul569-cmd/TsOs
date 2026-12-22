@@ -470,6 +470,26 @@ describe('Trasteos API (e2e)', () => {
         }
       });
 
+      it('frees the driver on a repeat if it failed the first time, but not from a newer trip', async () => {
+        const users = app.get<Connection>(getConnectionToken()).models.User;
+        const id = await offerTrip();
+        await respond(id, driverA);
+        const failure = jest.spyOn(users, 'findOneAndUpdate').mockImplementationOnce(() => {
+          throw new Error('database down');
+        });
+        expect((await cancel(id, client)).status).toBe(200);
+        failure.mockRestore();
+        expect(await isAvailable(driverA)).toBe(false);
+        expect((await cancel(id, client)).status).toBe(200);
+        expect(await isAvailable(driverA)).toBe(true);
+
+        const next = await offerTrip();
+        expect((await respond(next, driverA)).status).toBe(201);
+        expect((await cancel(id, client)).status).toBe(200);
+        expect(await isAvailable(driverA)).toBe(false);
+        await cancel(next, client);
+      });
+
       it('is only for the owner, can be repeated and ends when loading starts', async () => {
         const id = await offerTrip();
         await respond(id, driverA);
