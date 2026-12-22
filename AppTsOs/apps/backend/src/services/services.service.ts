@@ -77,9 +77,30 @@ const SCHEDULING = {
 
 const fromNow = (ms: number): Date => new Date(Date.now() + ms);
 
-/** "Calle 45 # 13-20, Chapinero" becomes "Calle 45, Chapinero": enough to decide, not to find the home. */
-const withoutHouseNumber = (address: string): string =>
-  address.replace(/\s*(#|\bn[o°º]\.?(?=\s*\d))[^,]*/gi, '');
+/** Main street at the start of an address, up to its own number: "Cl. 45A Sur". */
+const MAIN_STREET =
+  /^(?:(?:avenida|av\.?)\s+)?(?:calle|cll?\.?|carrera|cra\.?|cr\.?|kr\.?|ak\.?|ac\.?|diagonal|dg\.?|transversal|tv\.?|transv\.?)\s*\d{1,3}(?:\s?[a-z])?(?:\s+bis)?(?:\s+(?:sur|norte|este|oeste))?(?![\p{L}\d])/iu;
+
+/** Localities of Bogota and nearby towns. */
+const KNOWN_AREAS = new Set([
+  'usaquen', 'chapinero', 'santa fe', 'san cristobal', 'usme', 'tunjuelito', 'bosa', 'kennedy', 'fontibon',
+  'engativa', 'suba', 'barrios unidos', 'teusaquillo', 'los martires', 'antonio narino', 'puente aranda',
+  'la candelaria', 'rafael uribe uribe', 'ciudad bolivar', 'sumapaz', 'bogota', 'bogota dc',
+  'soacha', 'chia', 'cajica', 'cota', 'funza', 'mosquera', 'madrid', 'la calera', 'zipaquira', 'facatativa',
+]);
+
+/**
+ * "Calle 45 # 13-20, Chapinero" becomes "Calle 45, Chapinero": enough to decide, not to find the home.
+ * It keeps only what it recognizes, because addresses are written in too many ways to strip the rest.
+ */
+const areaOf = (address: string): string => {
+  const parts = address.split(',').map((part) => part.trim());
+  const street = parts[0].match(MAIN_STREET)?.[0].trim();
+  const areas = parts.filter((part) =>
+    KNOWN_AREAS.has(part.normalize('NFD').replace(/[\u0300-\u036f.]/g, '').toLowerCase()),
+  );
+  return [street, ...areas].filter(Boolean).join(', ') || 'Bogotá y alrededores';
+};
 
 /** From LOADING on, the client's things are in the truck: ending the trip is up to the driver. */
 const CLIENT_CANCELLABLE_STATUSES: ServiceStatus[] = Object.values(ServiceStatus).filter((status) =>
@@ -370,8 +391,8 @@ export class ServicesService implements OnModuleInit {
     return services.map((service) => ({
       serviceId: String(service._id),
       scheduledAt: service.scheduledAt,
-      originArea: withoutHouseNumber(service.originAddress),
-      destinationArea: withoutHouseNumber(service.destinationAddress),
+      originArea: areaOf(service.originAddress),
+      destinationArea: areaOf(service.destinationAddress),
       vehicleType: service.vehicleType,
       totalPrice: service.totalPrice,
       helpersCount: service.helpersCount,

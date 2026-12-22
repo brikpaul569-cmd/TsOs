@@ -628,6 +628,24 @@ describe('Trasteos API (e2e)', () => {
         await cancel(large);
       });
 
+      it.each([
+        ['Calle 45 # 13-20, Chapinero, Bogotá', 'Calle 45, Chapinero, Bogotá'],
+        ['Calle 45 13-20, Chapinero', 'Calle 45, Chapinero'],
+        ['Carrera 7 Número 45-10, Bogotá D.C., Colombia', 'Carrera 7, Bogotá D.C.'],
+        ['Cl. 45A Sur #13-20 Apto 301, Kennedy, Bogotá', 'Cl. 45A Sur, Kennedy, Bogotá'],
+        ['Av. Carrera 30 No. 45-03, Bogota', 'Av. Carrera 30, Bogota'],
+        ['Kr 7 bis n° 45, Usaquén', 'Kr 7 bis, Usaquén'],
+        ['cra 7 45 10', 'cra 7'],
+        ['Edificio Torre Real, Casa de Ana, Chía', 'Chía'],
+        ['Avenida Boyacá 12-34', 'Bogotá y alrededores'],
+        ['Conjunto Los Pinos torre 2', 'Bogotá y alrededores'],
+      ])('shows only the area of "%s"', async (originAddress, area) => {
+        const id = await schedule(48, { originAddress });
+        const open = await call('GET', '/services/open', driverA);
+        expect(open.body.find((s: any) => s.serviceId === id).originArea).toBe(area);
+        await cancel(id);
+      });
+
       it('is booked by exactly one driver, who stays on the market', async () => {
         const id = await schedule(48);
         const socket = await connect(client);

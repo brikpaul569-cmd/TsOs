@@ -32,7 +32,7 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /services/:id/start-driver-search` | Dueño y admin | Inicia la búsqueda por radios. Repetirla no abre una segunda |
 | `POST /services/:id/driver-response` | Conductor con oferta | `accept` (boolean). Solo un conductor puede ganar el servicio |
 | `PATCH /services/:id/status` | Conductor asignado y admin | Avanza el viaje. 409 si el estado cambió entretanto |
-| `GET /services/open` | Conductor aprobado | Trasteos programados sin conductor que su vehículo puede hacer. Sin número de casa, cliente ni notas |
+| `GET /services/open` | Conductor aprobado | Trasteos programados sin conductor que su vehículo puede hacer. Solo muestra la vía principal y la localidad o municipio reconocidos, sin cliente ni notas |
 | `POST /services/:id/book` | Conductor aprobado | Reserva un trasteo programado. 409 si ya no está disponible o hay otra reserva a menos de 4 horas |
 | `DELETE /services/:id/book` | Conductor que lo reservó | Lo devuelve a la lista. 409 si ya empezó |
 | `POST /services/:id/cancel` | Dueño | Cancela antes de `LOADING`, libera al conductor y retira las ofertas. Repetirla no falla. 409 si la carga ya empezó o el viaje terminó |
