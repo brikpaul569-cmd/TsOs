@@ -9,6 +9,7 @@ import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/maps/presentation/screens/tracking_map_screen.dart';
 import '../../features/services/presentation/screens/request_service_screen.dart';
 import '../../features/services/presentation/screens/driver_offer_screen.dart';
+import '../../features/services/presentation/screens/open_moves_screen.dart';
 
 /// Enrutador declarativo de la aplicación con [GoRouter].
 ///
@@ -61,6 +62,11 @@ abstract final class AppRouter {
             destinationAddress: args['destinationAddress'] as String?,
           );
         },
+      ),
+      GoRoute(
+        path: '/open-moves',
+        name: 'openMoves',
+        builder: (context, state) => const OpenMovesScreen(),
       ),
       GoRoute(
         path: '/driver-offer',

@@ -194,6 +194,43 @@ void main() {
     });
   });
 
+  testWidgets('a move for another day is priced, shown and sent with its date', (tester) async {
+    when(() => dio.post<dynamic>('/services', data: any(named: 'data')))
+        .thenThrow(DioException(requestOptions: RequestOptions()));
+    await open(tester);
+    quotes.last.complete(quote(180000));
+    await settle(tester);
+    expect(sent.last.containsKey('scheduledAt'), isFalse);
+
+    await tester.tap(find.text('Otro día'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+    // The pickers propose the day after the minimum notice, at 8:00.
+    final day = DateTime.now().add(const Duration(days: 1, hours: 2));
+    final expected = DateTime(day.year, day.month, day.day, 8).toUtc().toIso8601String();
+    expect(sent.last['scheduledAt'], expected);
+    quotes.last.complete(quote(200000));
+    await settle(tester);
+
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.text('Continuar'));
+      await settle(tester);
+    }
+    quotes.last.complete(quote(200000));
+    await settle(tester);
+    expect(find.text('Fecha'), findsOneWidget);
+    expect(find.textContaining('8:00 a. m.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Programar'));
+    await settle(tester);
+    final body = verify(() => dio.post<dynamic>('/services', data: captureAny(named: 'data'))).captured.single as Map;
+    expect(body['scheduledAt'], expected);
+  });
+
   testWidgets('without a route it explains what is missing and asks for no price', (tester) async {
     await open(tester, withRoute: false);
     await tester.tap(find.text('Continuar'));

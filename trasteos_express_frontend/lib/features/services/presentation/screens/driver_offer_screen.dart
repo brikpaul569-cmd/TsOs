@@ -6,12 +6,11 @@ import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
-import '../../../../core/utils/cargo_label.dart';
 import '../../../../core/utils/currency.dart';
-import '../../../../core/utils/vehicle_label.dart';
-import '../../../../core/widgets/app_badge.dart';
+import '../../../../core/utils/schedule_label.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/cargo_pills.dart';
 import '../../../../core/widgets/route_points.dart';
 import '../../../socket/data/socket_service.dart';
 
@@ -122,10 +121,7 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
     final origin = widget.offerData['originAddress'] ?? 'Origen desconocido';
     final destination = widget.offerData['destinationAddress'] ?? 'Destino desconocido';
     final price = widget.offerData['totalPrice'] ?? 0;
-    final helpers = widget.offerData['helpersCount'] ?? 0;
-    final cargo = widget.offerData['inventorySummary'] as Map? ?? const {};
-    final pickupFloor = floorLabel(cargo['floorOrigin'], cargo['elevatorOrigin']);
-    final deliveryFloor = floorLabel(cargo['floorDestination'], cargo['elevatorDestination']);
+    final scheduledAt = DateTime.tryParse(widget.offerData['scheduledAt']?.toString() ?? '');
 
     final text = Theme.of(context).textTheme;
     final urgent = _secondsLeft <= 5;
@@ -151,36 +147,19 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
                         ],
                       ),
                       const SizedBox(height: AppSpacing.lg),
+                      if (scheduledAt != null) ...[
+                        Text('Recogida: ${scheduleLabel(scheduledAt)}', style: text.titleMedium),
+                        const SizedBox(height: AppSpacing.md),
+                      ],
                       Text('Valor del servicio', style: text.bodyMedium),
                       Text('${formatCop(price as num)} COP', style: text.displaySmall),
                       const SizedBox(height: AppSpacing.lg),
                       AppCard(child: RoutePoints(origin: origin, destination: destination)),
                       const SizedBox(height: AppSpacing.md),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        children: [
-                          AppPill(
-                            icon: Icons.local_shipping_outlined,
-                            label: vehicleLabel(widget.offerData['vehicleType']),
-                          ),
-                          AppPill(
-                            icon: Icons.people_outline,
-                            label: switch (helpers) {
-                              0 => 'Sin ayudantes',
-                              1 => '1 ayudante',
-                              _ => '$helpers ayudantes',
-                            },
-                          ),
-                          if (pickupFloor != null)
-                            AppPill(icon: Icons.stairs_outlined, label: 'Recogida: ${pickupFloor.toLowerCase()}'),
-                          if (deliveryFloor != null)
-                            AppPill(icon: Icons.stairs_outlined, label: 'Entrega: ${deliveryFloor.toLowerCase()}'),
-                          for (final item in largeItemLabels(cargo['largeItems']))
-                            AppPill(icon: Icons.chair_outlined, label: item),
-                          if (cargo['hasFragileItems'] == true)
-                            const AppPill(icon: Icons.wine_bar_outlined, label: 'Objetos frágiles'),
-                        ],
+                      CargoPills(
+                        vehicleType: widget.offerData['vehicleType'],
+                        helpersCount: widget.offerData['helpersCount'],
+                        cargo: widget.offerData['inventorySummary'] as Map? ?? const {},
                       ),
                     ],
                   ),

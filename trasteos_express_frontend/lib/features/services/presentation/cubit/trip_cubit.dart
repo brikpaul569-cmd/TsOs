@@ -103,6 +103,21 @@ class TripCubit extends Cubit<TripState> {
   /// Ends the trip at the client's request. The server decides if it is still in time.
   Future<void> cancel() => _change(ServiceStatus.cancelled, () => datasource.cancel(serviceId));
 
+  /// The driver cannot make a booked move. True if it is no longer theirs.
+  Future<bool> giveBack() async {
+    if (state.trip == null || state.isUpdating) return false;
+    emit(state.copyWith(isUpdating: true));
+    try {
+      await datasource.giveBack(serviceId);
+      return true;
+    } catch (e) {
+      if (isClosed) return false;
+      await load();
+      if (!isClosed) emit(state.copyWith(isUpdating: false, error: apiErrorMessage(e)));
+      return false;
+    }
+  }
+
   Future<void> _change(ServiceStatus result, Future<void> Function() send) async {
     if (state.trip == null || state.isUpdating) return;
     emit(state.copyWith(isUpdating: true));
@@ -133,6 +148,11 @@ class TripCubit extends Cubit<TripState> {
     _events++;
     // Nothing follows an ended trip: this event was sent before it ended.
     if (trip == null || trip.status.isTerminal) return;
+    if (event['status'] == ServiceStatus.scheduled.value) {
+      // Open again: the driver on screen, if any, no longer has it.
+      load();
+      return;
+    }
     final driver = event['driver'];
     emit(state.copyWith(
       trip: trip.copyWith(

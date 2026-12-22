@@ -32,6 +32,7 @@ void main() {
         'originAddress': 'Calle 45',
         'destinationAddress': 'Carrera 7',
         'totalPrice': 285000,
+        'scheduledAt': '2027-01-15T13:00:00.000Z',
         'notes': 'Entrada por la calle 12',
         'inventory': {
           'rooms': 2,
@@ -119,6 +120,36 @@ void main() {
     await show(tester, 'IN_TRANSIT', userId: 'd1');
     expect(find.text('Carrera 7'), findsOneWidget);
     expect(find.text('Calle 45'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a booked move shows the driver its date and can be given back', (tester) async {
+    await show(tester, 'BOOKED', userId: 'd1');
+    when(() => services.giveBack('s1')).thenAnswer((_) async {});
+    expect(find.text('Trasteo reservado'), findsOneWidget);
+    expect(find.textContaining('15 ene'), findsOneWidget);
+    expect(find.text('Ana Ruiz'), findsOneWidget);
+    expect(find.text('Salir a la recogida').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('No puedo hacerlo'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Sí, devolver'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    verify(() => services.giveBack('s1')).called(1);
+    expect(find.text('Abrir'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('the client can cancel a scheduled move and sees no trip steps yet', (tester) async {
+    await show(tester, 'SCHEDULED', userId: 'c1');
+    expect(find.text('Trasteo programado'), findsOneWidget);
+    expect(find.textContaining('15 ene'), findsOneWidget);
+    expect(find.text('Cancelar trasteo').hitTestable(), findsOneWidget);
+    expect(find.text('No puedo hacerlo'), findsNothing);
+    expect(tester.takeException(), isNull);
     await close(tester);
   });
 

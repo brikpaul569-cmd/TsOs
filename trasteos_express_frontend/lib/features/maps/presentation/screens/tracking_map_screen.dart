@@ -11,6 +11,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/step_progress.dart';
 import '../../../../core/utils/cargo_label.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../../core/utils/schedule_label.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
 import '../../../services/data/trip.dart';
 import '../../../services/presentation/cubit/trip_cubit.dart';
@@ -80,14 +81,18 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                     title: state.isDriver ? trip.status.driverLabel : trip.status.displayLabel,
                     description: state.isDriver ? trip.status.driverDescription : trip.status.description,
                     price: trip.totalPrice,
+                    scheduledAt: trip.status.isUpcoming ? trip.scheduledAt : null,
                     contact: _contactOf(trip, isDriver: state.isDriver),
-                    nextStop: state.isDriver && trip.status.isActive ? _NextStop(trip: trip) : null,
+                    nextStop: state.isDriver && _driverIsCommitted(trip.status) ? _NextStop(trip: trip) : null,
                     details: state.isDriver ? _CargoDetails(trip: trip) : null,
                     action: state.isDriver && trip.status.nextForDriver != null
                         ? _PanelAction(
                             label: trip.status.driverActionLabel!,
                             isLoading: state.isUpdating,
                             onPressed: context.read<TripCubit>().advance,
+                            alternative: trip.status == ServiceStatus.booked
+                                ? ('No puedo hacerlo', () => _confirmGiveBack(context))
+                                : null,
                           )
                         : trip.status.isTerminal
                             ? _PanelAction(
@@ -122,11 +127,13 @@ void _leave(BuildContext context) {
   navigator.canPop() ? navigator.pop() : context.go('/home');
 }
 
+bool _driverIsCommitted(ServiceStatus status) => status.isActive || status == ServiceStatus.booked;
+
 /// The other side of the trip: the driver for the client, the client for the driver.
 Widget? _contactOf(Trip trip, {required bool isDriver}) {
   if (isDriver) {
     final client = trip.client;
-    if (client == null || !trip.status.isActive) return null;
+    if (client == null || !_driverIsCommitted(trip.status)) return null;
     return _ContactRow(
       name: client['name']?.toString() ?? 'Cliente',
       phone: client['phone']?.toString(),
@@ -144,6 +151,31 @@ Widget? _contactOf(Trip trip, {required bool isDriver}) {
   );
 }
 
+Future<void> _confirmGiveBack(BuildContext context) async {
+  final cubit = context.read<TripCubit>();
+  final messenger = ScaffoldMessenger.of(context);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('¿Devolver este trasteo?'),
+      content: const Text('Otro conductor podrá reservarlo y el cliente verá que ya no irás tú.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          style: TextButton.styleFrom(foregroundColor: AppColors.error),
+          child: const Text('Sí, devolver'),
+        ),
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('No, lo haré')),
+      ],
+    ),
+  );
+  if (confirmed != true || cubit.isClosed) return;
+  if (await cubit.giveBack() && context.mounted) {
+    messenger.showSnackBar(const SnackBar(content: Text('Devolviste el trasteo')));
+    _leave(context);
+  }
+}
+
 Future<void> _confirmCancel(BuildContext context, ServiceStatus status) async {
   final cubit = context.read<TripCubit>();
   final confirmed = await showDialog<bool>(
@@ -153,7 +185,8 @@ Future<void> _confirmCancel(BuildContext context, ServiceStatus status) async {
       content: Text(switch (status) {
         ServiceStatus.driverAccepted => 'Tu conductor ya va en camino. Le avisaremos que cancelaste.',
         ServiceStatus.driverArrived => 'Tu conductor ya llegó. Le avisaremos que cancelaste.',
-        ServiceStatus.driverAssigned => 'Le avisaremos a tu conductor que cancelaste.',
+        ServiceStatus.scheduled => 'Dejará de estar disponible para los conductores.',
+        ServiceStatus.booked || ServiceStatus.driverAssigned => 'Le avisaremos a tu conductor que cancelaste.',
         _ => 'Dejaremos de buscar conductor.',
       }),
       actions: [
@@ -233,20 +266,33 @@ class _PanelAction extends StatelessWidget {
   final VoidCallback onPressed;
   final bool secondary;
 
+  /// Label and action of a second, less prominent button.
+  final (String, VoidCallback)? alternative;
+
   const _PanelAction({
     required this.label,
     required this.isLoading,
     required this.onPressed,
     this.secondary = false,
+    this.alternative,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
-      child: secondary
-          ? AppButton.secondary(label: label, isLoading: isLoading, onPressed: onPressed)
-          : AppButton(label: label, isLoading: isLoading, onPressed: onPressed),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          secondary
+              ? AppButton.secondary(label: label, isLoading: isLoading, onPressed: onPressed)
+              : AppButton(label: label, isLoading: isLoading, onPressed: onPressed),
+          if (alternative case (final other, final action)) ...[
+            const SizedBox(height: AppSpacing.sm),
+            AppButton.secondary(label: other, onPressed: isLoading ? null : action),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -334,6 +380,7 @@ class _StatusPanel extends StatelessWidget {
   final String title;
   final String description;
   final num price;
+  final DateTime? scheduledAt;
   final Widget? contact;
   final Widget? nextStop;
 
@@ -348,6 +395,7 @@ class _StatusPanel extends StatelessWidget {
     required this.title,
     required this.description,
     required this.price,
+    this.scheduledAt,
     this.contact,
     this.nextStop,
     this.details,
@@ -448,6 +496,8 @@ class _StatusPanel extends StatelessWidget {
                         spacing: AppSpacing.sm,
                         runSpacing: AppSpacing.sm,
                         children: [
+                          if (scheduledAt != null)
+                            AppPill(icon: Icons.event_outlined, label: scheduleLabel(scheduledAt!)),
                           AppPill(icon: Icons.payments_outlined, label: formatCop(price)),
                           if (step >= 0)
                             AppPill(
@@ -508,6 +558,8 @@ class _StatusIcon extends StatelessWidget {
         ServiceStatus.cancelled => (Icons.cancel_outlined, AppColors.error),
         ServiceStatus.noDriversAvailable => (Icons.search_off, AppColors.error),
         ServiceStatus.canceledByTimeout => (Icons.timer_off_outlined, AppColors.error),
+        ServiceStatus.scheduled => (Icons.event_outlined, AppColors.info),
+        ServiceStatus.booked => (Icons.event_available_outlined, null),
       };
 }
 
@@ -697,6 +749,13 @@ class _ServiceStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (currentStatus.isUpcoming) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.md),
+        child: Text('Los pasos del trasteo empiezan cuando el conductor salga hacia la recogida.'),
+      );
+    }
+
     // Si es un estado de excepción terminal, mostramos un banner en lugar del stepper
     if (currentStatus == ServiceStatus.noDriversAvailable || 
         currentStatus == ServiceStatus.canceledByTimeout || 

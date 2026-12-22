@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'core/di/injection_container.dart' as di;
@@ -48,6 +49,10 @@ class TrasteoExpressApp extends StatelessWidget {
       title: 'Trasteos Express',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
+      // Date and time pickers, among others, come from Flutter in the phone's language.
+      locale: const Locale('es', 'CO'),
+      supportedLocales: const [Locale('es', 'CO')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: AppRouter.router,
     );
   }

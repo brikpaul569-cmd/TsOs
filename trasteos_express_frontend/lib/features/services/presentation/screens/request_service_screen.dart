@@ -10,6 +10,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/utils/currency.dart';
 import '../../../../core/utils/cargo_label.dart';
+import '../../../../core/utils/schedule_label.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/route_points.dart';
@@ -51,6 +52,9 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   // ── Datos del formulario ──────────────────────────────────
   String _vehicleType = 'MEDIUM';
   int _helpersCount = 0;
+
+  /// Null to move as soon as possible.
+  DateTime? _scheduledAt;
   final TextEditingController _originController = TextEditingController();
   final TextEditingController _destController = TextEditingController();
 
@@ -88,6 +92,10 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   static const _largeItemTypes = [
     'Nevera', 'Lavadora', 'Estufa', 'Cama', 'Sofá', 'Comedor', 'Armario', 'Escritorio', 'Televisor', 'Piano', //
   ];
+  /// Limits enforced by the backend.
+  static const _minNotice = Duration(hours: 2);
+  static const _maxDaysAhead = 59;
+
   static const _maxFloor = 60;
   static const _maxOfOneItem = 50;
 
@@ -176,6 +184,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         'vehicleType': _vehicleType,
         'helpersCount': _helpersCount,
         'city': 'Bogotá',
+        if (_scheduledAt != null) 'scheduledAt': _scheduledAt!.toUtc().toIso8601String(),
         ..._access,
       });
       // A newer request owns the result.
@@ -210,6 +219,31 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
       default:
         await _confirmService();
     }
+  }
+
+  Future<void> _pickSchedule() async {
+    final earliest = DateTime.now().add(_minNotice);
+    final current = _scheduledAt;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: current != null && current.isAfter(earliest) ? current : earliest.add(const Duration(days: 1)),
+      firstDate: earliest,
+      lastDate: DateTime.now().add(const Duration(days: _maxDaysAhead)),
+      helpText: 'Fecha del trasteo',
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: current != null ? TimeOfDay.fromDateTime(current) : const TimeOfDay(hour: 8, minute: 0),
+      helpText: 'Hora de recogida',
+    );
+    if (time == null || !mounted) return;
+    final chosen = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (chosen.isBefore(DateTime.now().add(_minNotice))) {
+      setState(() => _errorMessage = 'Elige una hora con al menos 2 horas de anticipación.');
+      return;
+    }
+    _changeChoice(() => _scheduledAt = chosen);
   }
 
   void _back() {
@@ -255,19 +289,19 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           ..._access,
         },
         if (_notesController.text.trim().isNotEmpty) 'notes': _notesController.text.trim(),
+        if (_scheduledAt != null) 'scheduledAt': _scheduledAt!.toUtc().toIso8601String(),
       })).data['_id'] as String;
       final serviceId = _createdServiceId!;
 
-      // 2) POST /services/:id/start-driver-search → búsqueda automática
-      await _apiClient.dio.post('/services/$serviceId/start-driver-search');
-
+      // 2) POST /services/:id/start-driver-search → búsqueda automática.
+      //    Un trasteo programado espera a que un conductor lo reserve.
+      final scheduled = _scheduledAt != null;
+      if (!scheduled) await _apiClient.dio.post('/services/$serviceId/start-driver-search');
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Buscando el mejor conductor para ti...',
-            ),
+          SnackBar(
+            content: Text(scheduled ? 'Tu trasteo quedó programado' : 'Buscando el mejor conductor para ti...'),
           ),
         );
         context.pushReplacement('/tracking/$serviceId');
@@ -303,7 +337,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           price: _quoteResult?['estimatedPrice'] as num?,
           isQuoting: _isQuoting,
           isSending: _isLoading,
-          label: _currentStep == 3 ? 'Solicitar' : 'Continuar',
+          label: _currentStep < 3 ? 'Continuar' : _scheduledAt == null ? 'Solicitar' : 'Programar',
           onPressed: _next,
         ),
         body: Column(
@@ -367,6 +401,29 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('Ahora')),
+            ButtonSegment(value: true, label: Text('Otro día')),
+          ],
+          selected: {_scheduledAt != null},
+          onSelectionChanged: (value) => value.first ? _pickSchedule() : _changeChoice(() => _scheduledAt = null),
+        ),
+        if (_scheduledAt != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          AppCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.event_outlined, color: AppColors.primary),
+              title: Text(scheduleLabel(_scheduledAt!), style: text.titleMedium),
+              subtitle: const Text('Un conductor podrá reservarlo antes'),
+              trailing: const Icon(Icons.edit_outlined, semanticLabel: 'Cambiar fecha'),
+              onTap: _pickSchedule,
+            ),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.md),
         for (final (type, rooms) in const [
           ('SMALL', '1 habitación'),
           ('MEDIUM', '2 a 3 habitaciones'),
@@ -577,6 +634,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           const SizedBox(height: AppSpacing.md),
           const Divider(),
           const SizedBox(height: AppSpacing.md),
+          if (_scheduledAt != null) _summaryRow(Icons.event_outlined, 'Fecha', scheduleLabel(_scheduledAt!)),
           _summaryRow(Icons.local_shipping_outlined, 'Vehículo', vehicleLabel(_vehicleType)),
           _summaryRow(Icons.route_outlined, 'Distancia', '$distanceInKm km'),
           _summaryRow(Icons.schedule_outlined, 'Tiempo estimado', '$estimatedMinutes min'),

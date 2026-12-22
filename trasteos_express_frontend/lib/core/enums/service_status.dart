@@ -15,7 +15,11 @@ enum ServiceStatus {
   completed('COMPLETED'),
   cancelled('CANCELLED'),
   noDriversAvailable('NO_DRIVERS_AVAILABLE'),
-  canceledByTimeout('CANCELED_BY_TIMEOUT');
+  canceledByTimeout('CANCELED_BY_TIMEOUT'),
+  /// For a later date, waiting for a driver to book it.
+  scheduled('SCHEDULED'),
+  /// For a later date and with a driver, who has not set off yet.
+  booked('BOOKED');
 
   final String value;
   const ServiceStatus(this.value);
@@ -46,11 +50,16 @@ enum ServiceStatus {
       this == ServiceStatus.canceledByTimeout;
 
   /// Being searched, assigned or executed right now.
-  bool get isActive => !isTerminal && this != ServiceStatus.created;
+  bool get isActive => !isTerminal && !isUpcoming && this != ServiceStatus.created;
+
+  /// Agreed for a later date and not started.
+  bool get isUpcoming => this == ServiceStatus.scheduled || this == ServiceStatus.booked;
 
   /// The client may still cancel: nothing has been loaded yet. Mirrors the backend.
   bool get clientCanCancel => switch (this) {
         ServiceStatus.created ||
+        ServiceStatus.scheduled ||
+        ServiceStatus.booked ||
         ServiceStatus.searchingDriver ||
         ServiceStatus.driverAssigned ||
         ServiceStatus.driverAccepted ||
@@ -65,6 +74,7 @@ enum ServiceStatus {
   /// Next step the assigned driver may take, or null if there is none.
   /// Mirrors the transitions enforced by the backend.
   ServiceStatus? get nextForDriver => switch (this) {
+        ServiceStatus.booked => ServiceStatus.driverAccepted,
         ServiceStatus.driverAssigned => ServiceStatus.driverAccepted,
         ServiceStatus.driverAccepted => ServiceStatus.driverArrived,
         ServiceStatus.driverArrived => ServiceStatus.loading,
@@ -76,6 +86,7 @@ enum ServiceStatus {
 
   /// Button text for [nextForDriver].
   String? get driverActionLabel => switch (this) {
+        ServiceStatus.booked => 'Salir a la recogida',
         ServiceStatus.driverAssigned => 'Aceptar viaje',
         ServiceStatus.driverAccepted => 'Llegué al punto de recogida',
         ServiceStatus.driverArrived => 'Empezar a cargar',
@@ -98,6 +109,8 @@ enum ServiceStatus {
         ServiceStatus.cancelled => 'Cancelado',
         ServiceStatus.noDriversAvailable => 'Sin conductores disponibles',
         ServiceStatus.canceledByTimeout => 'Búsqueda expirada',
+        ServiceStatus.scheduled => 'Trasteo programado',
+        ServiceStatus.booked => 'Conductor reservado',
       };
 
   /// Explains the status to the client.
@@ -114,10 +127,13 @@ enum ServiceStatus {
         ServiceStatus.cancelled => 'El servicio fue cancelado',
         ServiceStatus.noDriversAvailable => 'No hay conductores disponibles',
         ServiceStatus.canceledByTimeout => 'Cancelado por tiempo de espera',
+        ServiceStatus.scheduled => 'Esperando que un conductor lo reserve',
+        ServiceStatus.booked => 'Tu conductor irá en la fecha acordada',
       };
 
   /// [displayLabel] as told to the driver of the trip.
   String get driverLabel => switch (this) {
+        ServiceStatus.booked => 'Trasteo reservado',
         ServiceStatus.driverAssigned => 'Viaje asignado',
         ServiceStatus.driverAccepted => 'Ve a la recogida',
         ServiceStatus.driverArrived => 'Estás en la recogida',
@@ -127,6 +143,7 @@ enum ServiceStatus {
 
   /// [description] as told to the driver of the trip.
   String get driverDescription => switch (this) {
+        ServiceStatus.booked => 'Puedes salir desde 3 horas antes',
         ServiceStatus.driverAssigned => 'Acéptalo para empezar',
         ServiceStatus.driverAccepted => 'El cliente te está esperando',
         ServiceStatus.driverArrived => 'Avisa cuando empieces a cargar',

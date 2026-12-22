@@ -328,6 +328,18 @@ class _DriverContentState extends State<_DriverContent> {
         const SizedBox(height: AppSpacing.md),
         _VehicleCard(user: user),
         const SizedBox(height: AppSpacing.md),
+        AppCard(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            onTap: () => context.push('/open-moves'),
+            contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+            leading: const AppBadge.icon(Icons.event_available_outlined),
+            title: Text('Trasteos programados', style: Theme.of(context).textTheme.titleMedium),
+            subtitle: const Text('Reserva trabajo para los próximos días'),
+            trailing: const Icon(Icons.chevron_right),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
         const TripsSection(),
       ],
     );

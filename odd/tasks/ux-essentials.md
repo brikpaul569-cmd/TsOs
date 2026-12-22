@@ -20,8 +20,8 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T2 | S2-S4 | inline | done, c8c9eeb: app cancellation, contact card and notice to the driver |
 | T3 | S5-S6 | inline | done, cac5d16: backend stairs fare, item limits, notes, offer details |
 | T4 | S5-S6 | inline | done, in the commit that adds this line: app access step, large items, notes, driver view |
-| T5 | S7 | inline | in progress: backend scheduled services, open list, booking and fallback search |
-| T6 | S7 | inline | pending: app date choice, open list for drivers, booked trips |
+| T5 | S7 | inline | done, 620f41c: backend scheduled services, open list, booking and fallback search |
+| T6 | S7 | inline | done, in the commit that adds this line: app date choice, open list for drivers, booked trips |
 
 Later phases, each to be agreed before it starts: push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
 
@@ -38,3 +38,6 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - T3-T4: the server computes the stairs fare for the quote and again on creation. Floors are capped at 60, items at 30 kinds and 50 each, names at 60 characters, notes at 300. Tests written first and seen failing in the backend; the app tests were written first but only run after the code. GREEN: 37 unit, 43 e2e and 66 Flutter tests, analyzer and tsc clean.
 - The shared package changed: run `npm run build:shared` before starting the backend on another computer.
 - Risk: item 3 (the quote and offer contracts gain fields; older apps keep working because the new fields are optional).
+- T5-T6: backend tests written first and seen failing (10), then GREEN: 37 unit, 56 e2e. App tests were written after the code: 75 Flutter tests, analyzer clean. Not tried on physical phones.
+- Without push notifications, a client only learns of a booking, or of its return, by opening the app.
+- Risk: item 4 (simultaneous bookings and the every-minute search job).

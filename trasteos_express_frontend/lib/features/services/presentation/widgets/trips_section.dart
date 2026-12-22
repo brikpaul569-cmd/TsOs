@@ -4,14 +4,16 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/config/app_router.dart';
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
+import '../../../../core/enums/service_status.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../../core/utils/schedule_label.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/sketches.dart';
 import '../../../socket/data/socket_service.dart';
 import '../../data/services_remote_datasource.dart';
 import '../../data/trip.dart';
 
-/// Entry point back into a running trip, plus recent ones when [showHistory].
+/// Entry point back into running and scheduled trips, plus recent ones when [showHistory].
 ///
 /// Without it, closing the app mid-trip left no way to return to the tracking screen.
 class TripsSection extends StatefulWidget {
@@ -88,6 +90,8 @@ class _TripsSectionState extends State<TripsSection> with RouteAware {
     }
 
     final active = trips.where((t) => t.status.isActive).toList();
+    final upcoming = trips.where((t) => t.status.isUpcoming && t.scheduledAt != null).toList()
+      ..sort((a, b) => a.scheduledAt!.compareTo(b.scheduledAt!));
     final history = widget.showHistory
         ? trips.where((t) => t.status.isTerminal).take(_historyLength).toList()
         : const <Trip>[];
@@ -96,8 +100,9 @@ class _TripsSectionState extends State<TripsSection> with RouteAware {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final trip in active) _TripTile(trip: trip, highlighted: true, onTap: () => _open(trip)),
+        for (final trip in upcoming) _TripTile(trip: trip, onTap: () => _open(trip)),
         if (widget.showHistory) ...[
-          if (active.isNotEmpty) const SizedBox(height: AppSpacing.sm),
+          if (active.isNotEmpty || upcoming.isNotEmpty) const SizedBox(height: AppSpacing.sm),
           Text('Servicios recientes', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: AppSpacing.sm),
           if (history.isEmpty)
@@ -128,6 +133,7 @@ class _TripTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final date = trip.status.isUpcoming ? trip.scheduledAt : null;
     final foreground = highlighted ? Colors.white : AppColors.textPrimary;
     return Card(
       color: highlighted ? AppColors.primary : AppColors.surface,
@@ -135,13 +141,17 @@ class _TripTile extends StatelessWidget {
       child: ListTile(
         onTap: onTap,
         contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
-        leading: const AppBadge.icon(Icons.local_shipping_outlined),
+        leading: AppBadge.icon(date != null ? Icons.event_outlined : Icons.local_shipping_outlined),
         title: Text(
-          highlighted ? 'En curso: ${trip.status.displayLabel}' : trip.status.displayLabel,
+          date != null
+              ? scheduleLabel(date)
+              : highlighted ? 'En curso: ${trip.status.displayLabel}' : trip.status.displayLabel,
           style: text.titleSmall?.copyWith(color: foreground),
         ),
         subtitle: Text(
-          '${formatCop(trip.totalPrice)} · ${trip.destinationAddress}',
+          date != null
+              ? '${trip.status == ServiceStatus.booked ? 'Con conductor' : 'Sin conductor aún'} · ${trip.destinationAddress}'
+              : '${formatCop(trip.totalPrice)} · ${trip.destinationAddress}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: text.bodySmall?.copyWith(color: highlighted ? AppColors.accent : null),

@@ -1,5 +1,6 @@
 import '../../../core/enums/service_status.dart';
 import '../../../core/network/api_client.dart';
+import 'open_move.dart';
 import 'trip.dart';
 
 class ServicesRemoteDatasource {
@@ -22,6 +23,19 @@ class ServicesRemoteDatasource {
 
   Future<void> updateStatus(String id, ServiceStatus status) =>
       apiClient.dio.patch('/services/$id/status', data: {'status': status.value});
+
+  /// Scheduled moves the signed-in driver could book, soonest first.
+  Future<List<OpenMove>> listOpen() async {
+    final response = await apiClient.dio.get('/services/open');
+    return (response.data as List)
+        .map((json) => OpenMove.fromJson(Map<String, dynamic>.from(json as Map)))
+        .toList();
+  }
+
+  Future<void> book(String id) => apiClient.dio.post('/services/$id/book');
+
+  /// Returns a booked move so that another driver can take it.
+  Future<void> giveBack(String id) => apiClient.dio.delete('/services/$id/book');
 
   /// Cancels an own service. The server refuses once loading has started.
   Future<void> cancel(String id) => apiClient.dio.post('/services/$id/cancel');

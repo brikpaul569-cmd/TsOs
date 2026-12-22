@@ -250,6 +250,22 @@ void main() {
     });
   });
 
+  test('a move that is open again is reloaded, without its former driver', () async {
+    when(() => datasource.getById('s1')).thenAnswer((_) async => tripWith('BOOKED'));
+    await cubit.load();
+    final open = Trip.fromJson({
+      '_id': 's1',
+      'status': 'SCHEDULED',
+      'origin': {'coordinates': [-74.08, 4]},
+      'destination': {'coordinates': [-74.07, 4.7]},
+    });
+    when(() => datasource.getById('s1')).thenAnswer((_) async => open);
+    events.add({'serviceId': 's1', 'status': 'SCHEDULED'});
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state.trip!.status, ServiceStatus.scheduled);
+    expect(cubit.state.trip!.driver, isNull);
+  });
+
   test('driver steps lead from assignment to completion', () {
     final path = <ServiceStatus>[];
     for (ServiceStatus? s = ServiceStatus.driverAssigned; s != null; s = s.nextForDriver) {

@@ -22,6 +22,9 @@ class Trip {
   final Map<String, dynamic> inventory;
   final String? notes;
 
+  /// Agreed time, or null when it was requested for right away.
+  final DateTime? scheduledAt;
+
   const Trip({
     required this.id,
     required this.status,
@@ -35,6 +38,7 @@ class Trip {
     this.client,
     this.inventory = const {},
     this.notes,
+    this.scheduledAt,
   });
 
   factory Trip.fromJson(Map<String, dynamic> json) => Trip(
@@ -50,6 +54,7 @@ class Trip {
         client: json['client'] is Map ? Map<String, dynamic>.from(json['client'] as Map) : null,
         inventory: json['inventory'] is Map ? Map<String, dynamic>.from(json['inventory'] as Map) : const {},
         notes: json['notes']?.toString(),
+        scheduledAt: DateTime.tryParse(json['scheduledAt']?.toString() ?? '')?.toLocal(),
       );
 
   Trip copyWith({ServiceStatus? status, String? driverId, Map<String, dynamic>? driver}) => Trip(
@@ -65,6 +70,7 @@ class Trip {
         client: client,
         inventory: inventory,
         notes: notes,
+        scheduledAt: scheduledAt,
       );
 }
 
