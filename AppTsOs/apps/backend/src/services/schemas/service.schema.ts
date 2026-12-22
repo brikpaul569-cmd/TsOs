@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
-import { ServiceStatus, ServiceType } from '@trasteos/shared';
+import { ServiceStatus, ServiceType, UserRole } from '@trasteos/shared';
 
 @Schema({ _id: false })
 export class LargeInventoryItem {
@@ -125,6 +125,12 @@ export class Service extends Document {
 
   @Prop({ required: false })
   acceptedAt?: Date;
+
+  @Prop({ required: false, type: String, enum: UserRole })
+  cancelledBy?: UserRole;
+
+  @Prop({ required: false })
+  cancelledAt?: Date;
 
   @Prop({
     type: {

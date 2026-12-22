@@ -135,6 +135,12 @@ export class ServicesGateway implements OnGatewayInit, OnGatewayConnection {
     this.server.to(serviceId).emit('serviceUpdated', payload);
   }
 
+  /** Also reaches the driver's own room: they may not have the trip open. */
+  broadcastCancelledByClient(serviceId: string, driverId: string | undefined, payload: ServiceStatusPayload) {
+    const rooms = driverId ? [serviceId, this.getDriverRoom(driverId)] : [serviceId];
+    this.server.to(rooms).emit('serviceUpdated', payload);
+  }
+
   broadcastDriverAssigned(serviceId: string, payload: DriverAssignedPayload) {
     this.server.to(serviceId).emit('driverAssigned', payload);
   }

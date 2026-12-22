@@ -51,6 +51,17 @@ const ACTIVE_TRIP_STATUSES: ServiceStatus[] = [
   ServiceStatus.UNLOADING,
 ];
 
+/** From LOADING on, the client's things are in the truck: ending the trip is up to the driver. */
+const CLIENT_CANCELLABLE_STATUSES: ServiceStatus[] = Object.values(ServiceStatus).filter((status) =>
+  [
+    ServiceStatus.CREATED,
+    ServiceStatus.SEARCHING_DRIVER,
+    ServiceStatus.DRIVER_ASSIGNED,
+    ServiceStatus.DRIVER_ACCEPTED,
+    ServiceStatus.DRIVER_ARRIVED,
+  ].includes(normalizeServiceStatus(status)),
+);
+
 @Injectable()
 export class ServicesService implements OnModuleInit {
   private readonly logger = new Logger(ServicesService.name);
@@ -180,11 +191,74 @@ export class ServicesService implements OnModuleInit {
     return service;
   }
 
-  /** Service plus the contact data of its driver, for the tracking screen. */
+  /**
+   * Service plus contact data, for the tracking screen: the client sees their driver, and the
+   * driver sees the client while the trip is active.
+   */
   async getServiceDetails(id: string, actor: AuthenticatedUser) {
     const service = await this.findOneForUser(id, actor);
     const driver = service.driverId ? await this.getDriverSummary(service.driverId) : null;
-    return { ...service.toObject(), driver };
+    const showsClient = !isServiceOwner(actor, service)
+      && (isAdmin(actor) || ACTIVE_TRIP_STATUSES.includes(normalizeServiceStatus(service.status)));
+    const client = showsClient ? await this.getClientContact(service.userId) : undefined;
+    return { ...service.toObject(), driver, ...(client ? { client } : {}) };
+  }
+
+  /** Cancels a trip at the request of its client, whatever stage before loading it is in. */
+  async cancelByClient(id: string, actor: AuthenticatedUser): Promise<Service> {
+    const service = await this.findOne(id);
+    if (!isServiceOwner(actor, service)) {
+      throw new ForbiddenException('Only the client who requested this service can cancel it');
+    }
+
+    // Filters on every cancellable status at once: a driver accepting or arriving at the same
+    // moment does not make it fail, and the result tells which driver has to be freed.
+    const cancelled = await this.serviceModel.findOneAndUpdate(
+      { _id: id, status: { $in: CLIENT_CANCELLABLE_STATUSES } },
+      {
+        $set: { status: ServiceStatus.CANCELLED, cancelledBy: actor.role, cancelledAt: new Date() },
+        $unset: { 'assignment.activeOfferBatchId': '' },
+      },
+      { new: true },
+    ).exec();
+    if (!cancelled) {
+      const current = await this.findOne(id);
+      const status = normalizeServiceStatus(current.status);
+      if (status === ServiceStatus.CANCELLED) {
+        return current;
+      }
+      throw new ConflictException(
+        ACTIVE_TRIP_STATUSES.includes(status)
+          ? 'La carga ya empezó. Habla con tu conductor para detener el trasteo.'
+          : 'Este trasteo ya terminó.',
+      );
+    }
+
+    if (cancelled.driverId) {
+      await this.releaseDriver(cancelled.driverId);
+    }
+    this.servicesGateway.broadcastCancelledByClient(id, cancelled.driverId, {
+      serviceId: id,
+      status: ServiceStatus.CANCELLED,
+      driverId: cancelled.driverId,
+      event: 'cancelledByClient',
+    });
+    if (!cancelled.driverId) {
+      this.withdrawOffers(cancelled);
+    }
+    return cancelled;
+  }
+
+  /** Closes the offer on the screen of every driver who may still be looking at it. */
+  private withdrawOffers(service: Service): void {
+    const { offeredDriverIds = [], rejectedDriverIds = [], expiredDriverIds = [] } = service.assignment ?? {};
+    for (const driverId of offeredDriverIds) {
+      if (rejectedDriverIds.includes(driverId) || expiredDriverIds.includes(driverId)) continue;
+      this.servicesGateway.broadcastDriverOfferTaken(driverId, {
+        serviceId: String(service._id),
+        status: service.status,
+      });
+    }
   }
 
   async updateStatus(
@@ -224,6 +298,9 @@ export class ServicesService implements OnModuleInit {
         $set: {
           status: nextStatus,
           ...(nextStatus === ServiceStatus.DRIVER_ACCEPTED ? { acceptedAt: new Date() } : {}),
+          ...(nextStatus === ServiceStatus.CANCELLED && currentStatus !== nextStatus
+            ? { cancelledBy: actor.role, cancelledAt: new Date() }
+            : {}),
           ...(updateServiceStatusDto.driverId ? { driverId: updateServiceStatusDto.driverId } : {}),
         },
       },
@@ -414,7 +491,7 @@ export class ServicesService implements OnModuleInit {
     const currentStatus = normalizeServiceStatus(service.status as ServiceStatus);
 
     if (currentStatus !== ServiceStatus.SEARCHING_DRIVER) {
-      throw new BadRequestException('Service must be in SEARCHING_DRIVER status to respond to offer');
+      throw new BadRequestException('La oferta ya no está disponible');
     }
 
     if (!accept) {
@@ -449,7 +526,7 @@ export class ServicesService implements OnModuleInit {
         serviceId,
         status: ServiceStatus.DRIVER_ACCEPTED,
       });
-      throw new BadRequestException('Offer is no longer available');
+      throw new BadRequestException('La oferta ya no está disponible');
     }
 
     this.servicesGateway.broadcastDriverAccepted(serviceId, {
@@ -547,6 +624,13 @@ export class ServicesService implements OnModuleInit {
       ? await this.userModel.findById(driverId).select('name phone vehicle').lean().exec()
       : null;
     return { driverId, name: driver?.name, phone: driver?.phone, vehicle: driver?.vehicle };
+  }
+
+  private async getClientContact(userId: string) {
+    const user = Types.ObjectId.isValid(userId)
+      ? await this.userModel.findById(userId).select('name phone').lean().exec()
+      : null;
+    return user ? { name: user.name, phone: user.phone } : undefined;
   }
 
   async setDriverAvailability(userId: string, available: boolean) {
@@ -696,7 +780,7 @@ export class ServicesService implements OnModuleInit {
       const expiresAt = new Date(Date.now() + this.batchTimeoutMs);
       const driverIds = batch.map((driver) => driver.driverId);
 
-      await this.serviceModel.updateOne(
+      const { matchedCount } = await this.serviceModel.updateOne(
         {
           _id: serviceId,
           status: ServiceStatus.SEARCHING_DRIVER,
@@ -714,6 +798,10 @@ export class ServicesService implements OnModuleInit {
           },
         },
       ).exec();
+      if (!matchedCount) {
+        // Cancelled or taken while drivers were being looked up: nobody should be offered it.
+        return;
+      }
 
       this.servicesGateway.broadcastBatchExpanded(serviceId, {
         serviceId,

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AssignDriverDto } from './dto/assign-driver.dto';
 import { CreateServiceDto } from './dto/create-service.dto';
@@ -119,6 +119,17 @@ export class ServicesController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.servicesService.updateStatus(id, updateServiceStatusDto, user);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Cancelar un servicio propio antes de que empiece la carga' })
+  @ApiResponse({ status: 200, description: 'Servicio cancelado (o ya lo estaba)' })
+  @ApiResponse({ status: 409, description: 'La carga ya empezó o el servicio ya terminó' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.USER)
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.servicesService.cancelByClient(id, user);
   }
 
   @Post(':id/driver-response')

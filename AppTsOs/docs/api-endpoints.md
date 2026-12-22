@@ -28,10 +28,11 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /services/quote` | Sesión | Cotiza la ruta, el vehículo y los ayudantes |
 | `POST /services` | Cliente | Crea el servicio. **El precio lo calcula el servidor**; cualquier `totalPrice` enviado se ignora |
 | `GET /services` | Sesión | Cliente: los suyos. Conductor: los asignados. Admin: todos |
-| `GET /services/:id` | Participantes y admin | Servicio más el resumen `driver` (nombre, teléfono, vehículo) |
+| `GET /services/:id` | Participantes y admin | Servicio más el resumen `driver` (nombre, teléfono, vehículo). El conductor asignado recibe además `client` (nombre, teléfono) mientras el viaje está activo |
 | `POST /services/:id/start-driver-search` | Dueño y admin | Inicia la búsqueda por radios. Repetirla no abre una segunda |
 | `POST /services/:id/driver-response` | Conductor con oferta | `accept` (boolean). Solo un conductor puede ganar el servicio |
 | `PATCH /services/:id/status` | Conductor asignado y admin | Avanza el viaje. 409 si el estado cambió entretanto |
+| `POST /services/:id/cancel` | Dueño | Cancela antes de `LOADING`, libera al conductor y retira las ofertas. Repetirla no falla. 409 si la carga ya empezó o el viaje terminó |
 | `POST /services/:id/assign-driver` | Admin | Asigna un conductor manualmente; el conductor debe confirmar |
 | `POST /services/search-drivers` | Cliente | Conductores cercanos. `maxDistanceMeters` entre 1 y 50000 |
 | `POST /services/driver/location` | Conductor | Publica su posición. **Caduca a los 5 minutos**: hay que reenviarla aunque no se mueva |
@@ -57,4 +58,4 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='<12 o más caracteres>' npm run cr
 La conexión exige el JWT en `auth.token`. El cliente se une con `joinService` (solo participantes) o `joinDriver` (solo el propio conductor) y debe volver a unirse tras cada reconexión.
 
 - Sala del servicio: `serviceUpdated`, `driverAssigned`, `driverAccepted`, `driverArrived`, `loadingStarted`, `inTransit`, `unloadingStarted`, `serviceCompleted`, `driverLocation` (incluye `serviceId`), `service:batchExpanded`, `service:noDriversAvailable`, `service:canceledByTimeout`.
-- Sala del conductor: `driver:offerReceived`, `driver:offerExpired`, `driver:offerTaken`, `driver:availabilityChanged`.
+- Sala del conductor: `serviceUpdated` con `event: cancelledByClient` si el cliente cancela, `driver:offerReceived`, `driver:offerExpired`, `driver:offerTaken`, `driver:availabilityChanged`.

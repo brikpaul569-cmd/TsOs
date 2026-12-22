@@ -403,6 +403,103 @@ describe('Trasteos API (e2e)', () => {
       expect(restarted.assignment.offeredDriverIds).toContain(driverA.id);
     });
 
+    describe('cancellation by the client', () => {
+      const cancel = (id: string, session: Session) => call('POST', `/services/${id}/cancel`, session);
+      const isAvailable = async (driver: Session) => (await call('GET', '/drivers/me', driver)).body.available;
+
+      it('frees the assigned driver and tells them at once', async () => {
+        const id = await offerTrip();
+        expect((await respond(id, driverA)).status).toBe(201);
+        // Only in their own room: they may not have the trip open.
+        const socket = await connect(driverA);
+        await socket.emitWithAck('joinDriver', driverA.id);
+        const notice = new Promise<any>((resolve) => socket.once('serviceUpdated', resolve));
+
+        const res = await cancel(id, client);
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ status: 'CANCELLED', cancelledBy: 'USER' });
+        expect(res.body.cancelledAt).toBeDefined();
+        expect(await notice).toMatchObject({ serviceId: id, status: 'CANCELLED', event: 'cancelledByClient' });
+        expect(await isAvailable(driverA)).toBe(true);
+        expect((await setStatus(id, driverA, 'DRIVER_ARRIVED')).status).toBe(400);
+      });
+
+      it('withdraws the offers of a search', async () => {
+        const socket = await connect(driverA);
+        await socket.emitWithAck('joinDriver', driverA.id);
+        const id = await offerTrip();
+        const withdrawn = new Promise<any>((resolve) => socket.once('driver:offerTaken', resolve));
+        expect((await cancel(id, client)).status).toBe(200);
+        expect(await withdrawn).toMatchObject({ serviceId: id, status: 'CANCELLED' });
+        expect((await respond(id, driverA)).status).toBe(400);
+        expect(await isAvailable(driverA)).toBe(true);
+      });
+
+      it('does not offer a trip cancelled while drivers were being looked up', async () => {
+        const locations = app.get<Connection>(getConnectionToken()).models.DriverLocation;
+        const { body } = await call('POST', '/services', client, serviceBody());
+        const original = locations.aggregate.bind(locations) as any;
+        let lookedUp!: () => void;
+        const lookup = new Promise<void>((resolve) => { lookedUp = resolve; });
+        const spy = jest.spyOn(locations, 'aggregate').mockImplementationOnce(((...args: any[]) => ({
+          exec: async () => {
+            const drivers = await original(...args).exec();
+            expect((await cancel(body._id, client)).status).toBe(200);
+            lookedUp();
+            return drivers;
+          },
+        })) as any);
+        const offered: string[] = [];
+        const socket = await connect(driverA);
+        await socket.emitWithAck('joinDriver', driverA.id);
+        socket.on('driver:offerReceived', (offer) => offered.push(offer.serviceId));
+        await call('POST', `/services/${body._id}/start-driver-search`, client);
+        await lookup;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        spy.mockRestore();
+        expect(offered).toEqual([]);
+      });
+
+      it('never leaves a driver taken when it coincides with an acceptance', async () => {
+        for (let i = 0; i < 5; i += 1) {
+          const id = await offerTrip();
+          const [, cancelled] = await Promise.all([respond(id, driverA), cancel(id, client)]);
+          expect(cancelled.status).toBe(200);
+          expect((await call('GET', `/services/${id}`, client)).body.status).toBe('CANCELLED');
+          expect(await isAvailable(driverA)).toBe(true);
+        }
+      });
+
+      it('is only for the owner, can be repeated and ends when loading starts', async () => {
+        const id = await offerTrip();
+        await respond(id, driverA);
+        expect((await cancel(id, otherClient)).status).toBe(403);
+        expect((await cancel(id, driverA)).status).toBe(403);
+        await setStatus(id, driverA, 'DRIVER_ARRIVED');
+        await setStatus(id, driverA, 'LOADING');
+        expect((await cancel(id, client)).status).toBe(409);
+        expect(await isAvailable(driverA)).toBe(false);
+        const byDriver = await setStatus(id, driverA, 'CANCELLED');
+        expect(byDriver.body).toMatchObject({ status: 'CANCELLED', cancelledBy: 'DRIVER' });
+
+        // Repeating it is harmless and keeps who cancelled first.
+        const again = await cancel(id, client);
+        expect(again.status).toBe(200);
+        expect(again.body.cancelledBy).toBe('DRIVER');
+        expect((await cancel('nope', client)).status).toBe(404);
+      });
+    });
+
+    it('shows the client contact to the driver only while the trip is active', async () => {
+      const id = await offerTrip();
+      await respond(id, driverA);
+      const contact = async (session: Session) => (await call('GET', `/services/${id}`, session)).body.client;
+      expect(await contact(driverA)).toEqual({ name: 'Test client@test.co', phone: '+573001112233' });
+      expect(await contact(client)).toBeUndefined();
+      await setStatus(id, admin, 'CANCELLED');
+      expect(await contact(driverA)).toBeUndefined();
+    });
+
     it('takes a driver off the market when approval is revoked', async () => {
       await call('PATCH', `/drivers/${driverB.id}/approval`, admin, { approved: false });
       const found = await call('POST', '/services/search-drivers', client, { origin: ORIGIN });
