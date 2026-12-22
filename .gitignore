@@ -31,3 +31,8 @@ trasteos_express_frontend/build/
 
 # Driver documents (personal data)
 uploads/
+
+# Firebase: the service account key gives full access to the project
+*firebase-service-account*.json
+*firebase-adminsdk*.json
+google-services.json
