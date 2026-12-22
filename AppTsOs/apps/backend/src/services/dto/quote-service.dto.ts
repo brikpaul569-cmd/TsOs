@@ -1,5 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsDefined,
   IsEnum,
   IsInt,
@@ -13,6 +14,8 @@ import {
 import { Type } from 'class-transformer';
 import { GeoPointDto } from './geo-point.dto';
 import { ServiceType } from '@trasteos/shared';
+
+export const MAX_FLOOR = 60;
 
 export class QuoteServiceDto {
   @ApiProperty({ type: GeoPointDto })
@@ -47,4 +50,31 @@ export class QuoteServiceDto {
   @IsString()
   @IsOptional()
   city?: string;
+
+  /** The first floor is at street level. */
+  @ApiPropertyOptional({ example: 3 })
+  @IsInt()
+  @Min(0)
+  @Max(MAX_FLOOR)
+  @IsOptional()
+  @Type(() => Number)
+  floorOrigin?: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsInt()
+  @Min(0)
+  @Max(MAX_FLOOR)
+  @IsOptional()
+  @Type(() => Number)
+  floorDestination?: number;
+
+  @ApiPropertyOptional({ example: false })
+  @IsBoolean()
+  @IsOptional()
+  elevatorOrigin?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  elevatorDestination?: boolean;
 }

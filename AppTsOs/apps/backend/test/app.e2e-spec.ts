@@ -179,6 +179,35 @@ describe('Trasteos API (e2e)', () => {
     });
   });
 
+  describe('access and large items', () => {
+    const inventory = (extra: Record<string, unknown>) => ({ inventory: { ...serviceBody().inventory, ...extra } });
+
+    it('charges a created trip for its stairs, as quoted', async () => {
+      const floors = { floorOrigin: 3, elevatorOrigin: false, floorDestination: 6, elevatorDestination: true };
+      const quote = await call('POST', '/services/quote', client, {
+        origin: ORIGIN, destination: DESTINATION, vehicleType: 'MEDIUM', helpersCount: 1, ...floors,
+      });
+      expect(quote.body.stairsSurcharge).toBe(35000);
+      const created = await call('POST', '/services', client, serviceBody({
+        ...inventory({ ...floors, hasStairsOrigin: true, largeItems: [{ type: 'Nevera', quantity: 1 }] }),
+        notes: '  Portería por la calle 12  ',
+      }));
+      expect(created.status).toBe(201);
+      expect(created.body.totalPrice).toBe(quote.body.estimatedPrice);
+      expect(created.body.notes).toBe('Portería por la calle 12');
+    });
+
+    it.each([
+      ['an impossible floor', inventory({ floorOrigin: 500 })],
+      ['too many of one item', inventory({ largeItems: [{ type: 'Cama', quantity: 1000 }] })],
+      ['an endless list', inventory({ largeItems: Array.from({ length: 31 }, () => ({ type: 'Cama', quantity: 1 })) })],
+      ['a very long item name', inventory({ largeItems: [{ type: 'x'.repeat(61), quantity: 1 }] })],
+      ['very long notes', { notes: 'x'.repeat(301) }],
+    ])('rejects %s', async (_name, extra) => {
+      expect((await call('POST', '/services', client, serviceBody(extra))).status).toBe(400);
+    });
+  });
+
   describe('driver approval', () => {
     it('keeps an unapproved driver offline', async () => {
       expect((await call('PATCH', '/drivers/me/availability', driverA, { available: true })).status).toBe(403);
@@ -278,6 +307,26 @@ describe('Trasteos API (e2e)', () => {
       }
 
       expect((await call('GET', '/drivers/me', driverA)).body.available).toBe(true);
+    });
+
+    it('tells drivers about stairs and large items before they accept, but not the notes', async () => {
+      const socket = await connect(driverA);
+      await socket.emitWithAck('joinDriver', driverA.id);
+      const offer = new Promise<any>((resolve) => socket.once('driver:offerReceived', resolve));
+      const { body } = await call('POST', '/services', client, serviceBody({
+        inventory: {
+          ...serviceBody().inventory, hasStairsOrigin: true, floorOrigin: 4,
+          largeItems: [{ type: 'Cama', quantity: 2 }],
+        },
+        notes: 'Llamar al llegar',
+      }));
+      await call('POST', `/services/${body._id}/start-driver-search`, client);
+      const received = await offer;
+      expect(received.inventorySummary).toMatchObject({
+        floorOrigin: 4, elevatorOrigin: false, largeItems: [{ type: 'Cama', quantity: 2 }], largeItemsCount: 1,
+      });
+      expect(JSON.stringify(received)).not.toContain('Llamar al llegar');
+      await setStatus(body._id, admin, 'CANCELLED');
     });
 
     it('gives the trip to exactly one of two simultaneous drivers', async () => {

@@ -51,6 +51,12 @@ const ACTIVE_TRIP_STATUSES: ServiceStatus[] = [
   ServiceStatus.UNLOADING,
 ];
 
+/**
+ * What each helper is paid for every floor climbed on foot. With the helper fare it averages
+ * 80.000 COP for one helper and a third floor.
+ */
+const STAIRS_FARE_PER_FLOOR = 17500;
+
 /** From LOADING on, the client's things are in the truck: ending the trip is up to the driver. */
 const CLIENT_CANCELLABLE_STATUSES: ServiceStatus[] = Object.values(ServiceStatus).filter((status) =>
   [
@@ -124,6 +130,10 @@ export class ServicesService implements OnModuleInit {
       destination: createServiceDto.destination,
       vehicleType: createServiceDto.vehicleType,
       helpersCount: createServiceDto.helpersCount ?? 0,
+      floorOrigin: createServiceDto.inventory.floorOrigin,
+      floorDestination: createServiceDto.inventory.floorDestination,
+      elevatorOrigin: createServiceDto.inventory.elevatorOrigin,
+      elevatorDestination: createServiceDto.inventory.elevatorDestination,
     });
     return this.serviceModel.create({ ...createServiceDto, totalPrice: estimatedPrice, userId });
   }
@@ -139,12 +149,17 @@ export class ServicesService implements OnModuleInit {
     const peakHourSurcharge = this.isColombiaPeakHour(quoteServiceDto.scheduledAt ? new Date(quoteServiceDto.scheduledAt) : new Date())
       ? rate.peakHourSurcharge
       : 0;
+    const stairsFloors =
+      this.floorsOnFoot(quoteServiceDto.floorOrigin, quoteServiceDto.elevatorOrigin) +
+      this.floorsOnFoot(quoteServiceDto.floorDestination, quoteServiceDto.elevatorDestination);
+    const stairsSurcharge = stairsFloors * helpersCount * STAIRS_FARE_PER_FLOOR;
 
     const rawPrice =
       rate.baseFare +
       routeMetrics.distanceInKm * rate.pricePerKm +
       routeMetrics.estimatedMinutes * rate.pricePerMinute +
       helpersCount * rate.helperFare +
+      stairsSurcharge +
       peakHourSurcharge;
 
     return {
@@ -156,9 +171,17 @@ export class ServicesService implements OnModuleInit {
       helpersCount,
       helperFare: rate.helperFare,
       peakHourSurcharge,
+      stairsFloors,
+      stairsFarePerFloor: STAIRS_FARE_PER_FLOOR,
+      stairsSurcharge,
       estimatedPrice: this.roundUpToNearestThousand(rawPrice),
       currency: 'COP',
     };
+  }
+
+  /** Floors climbed by stairs at one end of the trip. The first floor is at street level. */
+  private floorsOnFoot(floor?: number, hasElevator?: boolean): number {
+    return hasElevator ? 0 : Math.max(0, (floor ?? 1) - 1);
   }
 
   /** Clients see their own services, drivers the ones assigned to them, admins everything. */
@@ -831,6 +854,11 @@ export class ServicesService implements OnModuleInit {
             rooms: service.inventory?.rooms,
             boxesEstimated: service.inventory?.boxesEstimated,
             largeItemsCount: service.inventory?.largeItems?.length ?? 0,
+            largeItems: (service.inventory?.largeItems ?? []).map(({ type, quantity }) => ({ type, quantity })),
+            floorOrigin: service.inventory?.floorOrigin,
+            floorDestination: service.inventory?.floorDestination,
+            elevatorOrigin: service.inventory?.elevatorOrigin ?? false,
+            elevatorDestination: service.inventory?.elevatorDestination ?? false,
             hasFragileItems: service.inventory?.hasFragileItems,
           },
         });

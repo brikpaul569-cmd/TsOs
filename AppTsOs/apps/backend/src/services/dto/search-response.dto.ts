@@ -36,6 +36,15 @@ export class QuoteResponseDto {
   @ApiProperty({ example: 10000 })
   peakHourSurcharge: number;
 
+  @ApiProperty({ example: 2, description: 'Pisos por escaleras, sumando recogida y entrega' })
+  stairsFloors: number;
+
+  @ApiProperty({ example: 17500, description: 'Valor por piso y ayudante' })
+  stairsFarePerFloor: number;
+
+  @ApiProperty({ example: 35000 })
+  stairsSurcharge: number;
+
   @ApiProperty({ example: 208000 })
   estimatedPrice: number;
 

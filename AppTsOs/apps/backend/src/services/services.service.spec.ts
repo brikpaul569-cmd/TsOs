@@ -114,6 +114,38 @@ describe('ServicesService', () => {
       expect(result.currency).toEqual('COP');
     });
 
+    describe('stairs', () => {
+      const quote = (extra: Record<string, unknown> = {}) => service.quote({
+        origin: { type: 'Point', coordinates: [-74.08175, 4.60971] },
+        destination: { type: 'Point', coordinates: [-74.05, 4.67] },
+        vehicleType: ServiceType.MEDIUM,
+        helpersCount: 1,
+        scheduledAt: '2026-12-20T15:00:00.000Z',
+        ...extra,
+      });
+
+      it('makes one helper to a third floor cost 80.000 on top of the haulage', async () => {
+        const haulage = await quote({ helpersCount: 0 });
+        const third = await quote({ floorDestination: 3, elevatorDestination: false });
+        expect(third).toMatchObject({ stairsFloors: 2, stairsFarePerFloor: 17500, stairsSurcharge: 35000 });
+        expect(third.estimatedPrice - haulage.estimatedPrice).toBe(80000);
+      });
+
+      it('adds up both ends and every helper', async () => {
+        const both = await quote({ helpersCount: 2, floorOrigin: 5, floorDestination: 2 });
+        expect(both).toMatchObject({ stairsFloors: 5, stairsSurcharge: 175000 });
+      });
+
+      it.each([
+        ['with an elevator', { floorOrigin: 8, elevatorOrigin: true }],
+        ['at street level', { floorOrigin: 1, floorDestination: 0 }],
+        ['when the app does not send floors', {}],
+        ['without helpers', { helpersCount: 0, floorOrigin: 4 }],
+      ])('charges nothing %s', async (_name, extra) => {
+        expect((await quote(extra)).stairsSurcharge).toBe(0);
+      });
+    });
+
     it('should calculate correct price with peak hour surcharge', async () => {
       const mockDate = new Date('2023-10-23T12:00:00Z'); // Monday 7:00 AM in Colombia (-5), which is peak hour
       jest.spyOn(global, 'Date').mockImplementation(() => mockDate as any);

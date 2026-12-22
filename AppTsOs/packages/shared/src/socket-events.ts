@@ -44,6 +44,11 @@ export interface DriverOfferPayload {
     rooms?: number;
     boxesEstimated?: number;
     largeItemsCount?: number;
+    largeItems?: { type: string; quantity: number }[];
+    floorOrigin?: number;
+    floorDestination?: number;
+    elevatorOrigin?: boolean;
+    elevatorDestination?: boolean;
     hasFragileItems?: boolean;
   };
 }

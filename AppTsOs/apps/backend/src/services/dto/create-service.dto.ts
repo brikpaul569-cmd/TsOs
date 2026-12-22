@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDefined,
@@ -10,22 +11,26 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { GeoPointDto } from './geo-point.dto';
 import { ServiceType } from '@trasteos/shared';
+import { MAX_FLOOR } from './quote-service.dto';
 
 class LargeInventoryItemDto {
   @ApiProperty({ example: 'Nevera' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(60)
   type: string;
 
   @ApiProperty({ example: 1 })
   @IsInt()
   @Min(1)
+  @Max(50)
   @Type(() => Number)
   quantity: number;
 
@@ -44,6 +49,7 @@ class ServiceInventoryDto {
 
   @ApiProperty({ type: [LargeInventoryItemDto], example: [{ type: 'Sofá', quantity: 1, requiresDisassembly: false }] })
   @IsArray()
+  @ArrayMaxSize(30)
   @ValidateNested({ each: true })
   @Type(() => LargeInventoryItemDto)
   largeItems: LargeInventoryItemDto[];
@@ -69,6 +75,7 @@ class ServiceInventoryDto {
   @ApiPropertyOptional({ example: 2 })
   @IsInt()
   @Min(0)
+  @Max(MAX_FLOOR)
   @IsOptional()
   @Type(() => Number)
   floorOrigin?: number;
@@ -76,6 +83,7 @@ class ServiceInventoryDto {
   @ApiPropertyOptional({ example: 4 })
   @IsInt()
   @Min(0)
+  @Max(MAX_FLOOR)
   @IsOptional()
   @Type(() => Number)
   floorDestination?: number;
@@ -137,4 +145,10 @@ export class CreateServiceDto {
   @IsOptional()
   @Type(() => Number)
   helpersCount?: 0 | 1 | 2;
+
+  @ApiPropertyOptional({ example: 'La entrada es por la calle 12', maxLength: 300 })
+  @IsString()
+  @MaxLength(300)
+  @IsOptional()
+  notes?: string;
 }

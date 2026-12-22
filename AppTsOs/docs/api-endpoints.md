@@ -25,8 +25,8 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 
 | Endpoint | Acceso | Descripción |
 |---|---|---|
-| `POST /services/quote` | Sesión | Cotiza la ruta, el vehículo y los ayudantes |
-| `POST /services` | Cliente | Crea el servicio. **El precio lo calcula el servidor**; cualquier `totalPrice` enviado se ignora |
+| `POST /services/quote` | Sesión | Cotiza la ruta, el vehículo y los ayudantes. Con `floorOrigin`, `floorDestination`, `elevatorOrigin` y `elevatorDestination` suma 17.500 por ayudante y piso de escaleras (el piso 1 está a nivel de calle) |
+| `POST /services` | Cliente | Crea el servicio. **El precio lo calcula el servidor**; cualquier `totalPrice` enviado se ignora. Los pisos y ascensores van en `inventory`; `notes` (300 caracteres) solo lo ve el conductor asignado |
 | `GET /services` | Sesión | Cliente: los suyos. Conductor: los asignados. Admin: todos |
 | `GET /services/:id` | Participantes y admin | Servicio más el resumen `driver` (nombre, teléfono, vehículo). El conductor asignado recibe además `client` (nombre, teléfono) mientras el viaje está activo |
 | `POST /services/:id/start-driver-search` | Dueño y admin | Inicia la búsqueda por radios. Repetirla no abre una segunda |

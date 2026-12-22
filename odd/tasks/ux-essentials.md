@@ -8,6 +8,8 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S2**: the client can cancel their own trip. Assumption: until loading starts; from `LOADING` on, their things are in the truck and they must settle it with the driver.
 - **S3**: cancelling frees the driver, withdraws pending offers and tells the driver at once. It must hold when it coincides with an acceptance, a driver step or an offer round.
 - **S4**: the driver sees the client's name and phone and can call. Assumption: only while the trip is active.
+- **S5** (user, 2026-12-22): "seria 80 mil pesos colombiano aparte del acarreo es decir si es un ayudante y cantidad de pisos pero eso es un promedio". Chosen rule: "Se mantiene la tarifa del ayudante y cada piso de escaleras suma 17.500 por ayudante." Example: medium vehicle, one helper, third floor without elevator: 45.000 + 2 × 17.500 = 80.000. Assumptions: floor 1 is street level; pickup and delivery add up; without helpers nothing is charged because nobody is hired to carry.
+- **S6**: the client lists large items and leaves notes. The driver sees floors and large items before accepting, and the notes only afterwards, since they may hold personal details. Large items do not change the price.
 
 ## Tasks
 
@@ -15,8 +17,10 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 |----|-------|-------|--------|
 | T1 | S2-S4 | inline | done, 82ec598: backend cancellation and client contact |
 | T2 | S2-S4 | inline | done, c8c9eeb: app cancellation, contact card and notice to the driver |
+| T3 | S5-S6 | inline | in progress: backend stairs fare, item limits, notes, offer details |
+| T4 | S5-S6 | inline | pending: app access step, large items, notes, driver view |
 
-Later phases, each to be agreed before it starts: date and time, floor and elevator, large items; push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
+Later phases, each to be agreed before it starts: date and time; push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
 
 ## Log
 

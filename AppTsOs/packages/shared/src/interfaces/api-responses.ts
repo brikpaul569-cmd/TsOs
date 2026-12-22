@@ -45,6 +45,9 @@ export interface QuoteResponse {
   helpersCount: 0 | 1 | 2;
   helperFare: number;
   peakHourSurcharge: number;
+  stairsFloors: number;
+  stairsFarePerFloor: number;
+  stairsSurcharge: number;
   estimatedPrice: number;
   currency: 'COP';
 }

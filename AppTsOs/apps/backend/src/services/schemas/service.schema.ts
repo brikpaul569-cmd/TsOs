@@ -182,6 +182,10 @@ export class Service extends Document {
   @Prop({ required: true, type: ServiceInventory })
   inventory: ServiceInventory;
 
+  /** From the client to the assigned driver, such as how to get in. */
+  @Prop({ required: false, trim: true, maxlength: 300 })
+  notes?: string;
+
   @Prop({ type: [ServiceEvidence], default: [] })
   evidence: ServiceEvidence[];
 
