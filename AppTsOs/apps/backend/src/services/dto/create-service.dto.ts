@@ -6,6 +6,7 @@ import {
   IsDefined,
   IsEnum,
   IsInt,
+  IsISO8601,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -151,4 +152,9 @@ export class CreateServiceDto {
   @MaxLength(300)
   @IsOptional()
   notes?: string;
+
+  @ApiPropertyOptional({ example: '2027-01-15T13:00:00.000Z', description: 'Entre 2 horas y 60 días después' })
+  @IsISO8601({ strict: true })
+  @IsOptional()
+  scheduledAt?: string;
 }

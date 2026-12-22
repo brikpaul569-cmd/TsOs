@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AssignDriverDto } from './dto/assign-driver.dto';
 import { CreateServiceDto } from './dto/create-service.dto';
@@ -96,6 +96,33 @@ export class ServicesController {
   @UseGuards(JwtAuthGuard)
   findAll(@CurrentUser() user: AuthenticatedUser) {
     return this.servicesService.findAll(user);
+  }
+
+  @Get('open')
+  @ApiOperation({ summary: 'Trasteos programados que el conductor puede reservar, sin datos del cliente' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.DRIVER)
+  findOpen(@CurrentUser() user: AuthenticatedUser) {
+    return this.servicesService.findOpenForDriver(user.userId);
+  }
+
+  @Post(':id/book')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Reservar un trasteo programado' })
+  @ApiResponse({ status: 409, description: 'Ya lo tomó otro conductor o se cruza con otra reserva' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.DRIVER)
+  book(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.servicesService.bookScheduled(id, user.userId);
+  }
+
+  @Delete(':id/book')
+  @ApiOperation({ summary: 'Devolver un trasteo reservado para que lo tome otro conductor' })
+  @ApiResponse({ status: 409, description: 'No está reservado por este conductor' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.DRIVER)
+  giveBack(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.servicesService.giveBackBooking(id, user.userId);
   }
 
   @Get(':id')

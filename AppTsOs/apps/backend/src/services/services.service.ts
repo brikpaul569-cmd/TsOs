@@ -57,9 +57,35 @@ const ACTIVE_TRIP_STATUSES: ServiceStatus[] = [
  */
 const STAIRS_FARE_PER_FLOOR = 17500;
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/** Rules for moves requested for a later date. */
+const SCHEDULING = {
+  minNoticeMs: 2 * HOUR_MS,
+  maxNoticeMs: 60 * 24 * HOUR_MS,
+  /** Two bookings of one driver must be at least this far apart. */
+  bookingGapMs: 4 * HOUR_MS,
+  /** The driver may set off, and stops getting immediate offers, this long before. */
+  startWindowMs: 3 * HOUR_MS,
+  /** Without a booking, the normal search starts this long before and repeats. */
+  searchLeadMs: 45 * MINUTE_MS,
+  searchRetryMs: 5 * MINUTE_MS,
+  /** Past the agreed time by this much, the search is given up. */
+  searchGraceMs: 30 * MINUTE_MS,
+};
+
+const fromNow = (ms: number): Date => new Date(Date.now() + ms);
+
+/** "Calle 45 # 13-20, Chapinero" becomes "Calle 45, Chapinero": enough to decide, not to find the home. */
+const withoutHouseNumber = (address: string): string =>
+  address.replace(/\s*(#|\bn[o°º]\.?(?=\s*\d))[^,]*/gi, '');
+
 /** From LOADING on, the client's things are in the truck: ending the trip is up to the driver. */
 const CLIENT_CANCELLABLE_STATUSES: ServiceStatus[] = Object.values(ServiceStatus).filter((status) =>
   [
+    ServiceStatus.SCHEDULED,
+    ServiceStatus.BOOKED,
     ServiceStatus.CREATED,
     ServiceStatus.SEARCHING_DRIVER,
     ServiceStatus.DRIVER_ASSIGNED,
@@ -123,7 +149,53 @@ export class ServicesService implements OnModuleInit {
     }
   }
 
+  // Scheduled moves nobody booked get the normal search as their time approaches.
+  @Cron(CronExpression.EVERY_MINUTE)
+  async launchDueSearches(): Promise<void> {
+    const due = await this.serviceModel.find({
+      status: ServiceStatus.SCHEDULED,
+      scheduledAt: { $lte: fromNow(SCHEDULING.searchLeadMs) },
+      $or: [
+        { nextSearchAt: null },
+        { nextSearchAt: { $lte: new Date() } },
+        { scheduledAt: { $lt: fromNow(-SCHEDULING.searchGraceMs) } },
+      ],
+    }).select('_id scheduledAt').lean();
+
+    for (const { _id, scheduledAt } of due) {
+      const id = String(_id);
+      try {
+        if (scheduledAt!.getTime() < Date.now() - SCHEDULING.searchGraceMs) {
+          await this.giveUpScheduled(id);
+        } else {
+          await this.launchSearch(id, ServiceStatus.SCHEDULED);
+        }
+      } catch (err) {
+        // The others must still be searched; this one is tried again on the next run.
+        this.logger.error(`[scheduled] search for ${id} not started: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  private async giveUpScheduled(serviceId: string): Promise<void> {
+    const status = ServiceStatus.NO_DRIVERS_AVAILABLE;
+    const { modifiedCount } = await this.serviceModel.updateOne(
+      { _id: serviceId, status: ServiceStatus.SCHEDULED },
+      { $set: { status } },
+    );
+    if (modifiedCount) {
+      this.servicesGateway.broadcastNoDriversAvailable(serviceId, { serviceId, status });
+    }
+  }
+
   async create(userId: string, createServiceDto: CreateServiceDto): Promise<Service> {
+    const { scheduledAt } = createServiceDto;
+    if (scheduledAt) {
+      const notice = new Date(scheduledAt).getTime() - Date.now();
+      if (notice < SCHEDULING.minNoticeMs || notice > SCHEDULING.maxNoticeMs) {
+        throw new BadRequestException('Programa el trasteo entre 2 horas y 60 días después de este momento');
+      }
+    }
     // The client's totalPrice is never trusted; the fare is always computed here.
     const { estimatedPrice } = await this.quote({
       origin: createServiceDto.origin,
@@ -134,8 +206,14 @@ export class ServicesService implements OnModuleInit {
       floorDestination: createServiceDto.inventory.floorDestination,
       elevatorOrigin: createServiceDto.inventory.elevatorOrigin,
       elevatorDestination: createServiceDto.inventory.elevatorDestination,
+      scheduledAt,
     });
-    return this.serviceModel.create({ ...createServiceDto, totalPrice: estimatedPrice, userId });
+    return this.serviceModel.create({
+      ...createServiceDto,
+      totalPrice: estimatedPrice,
+      userId,
+      status: scheduledAt ? ServiceStatus.SCHEDULED : ServiceStatus.CREATED,
+    });
   }
 
   async quote(quoteServiceDto: QuoteServiceDto): Promise<QuoteResponse> {
@@ -216,13 +294,14 @@ export class ServicesService implements OnModuleInit {
 
   /**
    * Service plus contact data, for the tracking screen: the client sees their driver, and the
-   * driver sees the client while the trip is active.
+   * driver sees the client while the trip is booked or active.
    */
   async getServiceDetails(id: string, actor: AuthenticatedUser) {
     const service = await this.findOneForUser(id, actor);
     const driver = service.driverId ? await this.getDriverSummary(service.driverId) : null;
     const showsClient = !isServiceOwner(actor, service)
-      && (isAdmin(actor) || ACTIVE_TRIP_STATUSES.includes(normalizeServiceStatus(service.status)));
+      && (isAdmin(actor)
+        || [...ACTIVE_TRIP_STATUSES, ServiceStatus.BOOKED].includes(normalizeServiceStatus(service.status)));
     const client = showsClient ? await this.getClientContact(service.userId) : undefined;
     return { ...service.toObject(), driver, ...(client ? { client } : {}) };
   }
@@ -236,20 +315,20 @@ export class ServicesService implements OnModuleInit {
 
     // Filters on every cancellable status at once: a driver accepting or arriving at the same
     // moment does not make it fail, and the result tells which driver has to be freed.
-    const cancelled = await this.serviceModel.findOneAndUpdate(
+    // Returns the service as it was, to know whether its driver was already busy with it.
+    const previous = await this.serviceModel.findOneAndUpdate(
       { _id: id, status: { $in: CLIENT_CANCELLABLE_STATUSES } },
       {
         $set: { status: ServiceStatus.CANCELLED, cancelledBy: actor.role, cancelledAt: new Date() },
         $unset: { 'assignment.activeOfferBatchId': '' },
       },
-      { new: true },
     ).exec();
-    if (!cancelled) {
+    if (!previous) {
       const current = await this.findOne(id);
       const status = normalizeServiceStatus(current.status);
       if (status === ServiceStatus.CANCELLED) {
         // Repairs a release that failed the first time, without touching a newer trip.
-        if (current.driverId && current.cancelledAt) {
+        if (current.driverId && current.cancelledAt && !(await this.hasActiveTrip(current.driverId))) {
           await this.releaseDriver(current.driverId, current.cancelledAt);
         }
         return current;
@@ -261,19 +340,159 @@ export class ServicesService implements OnModuleInit {
       );
     }
 
-    if (cancelled.driverId) {
-      await this.releaseDriver(cancelled.driverId);
+    const { driverId } = previous;
+    if (driverId && ACTIVE_TRIP_STATUSES.includes(normalizeServiceStatus(previous.status))) {
+      await this.releaseDriver(driverId);
     }
-    this.servicesGateway.broadcastCancelledByClient(id, cancelled.driverId, {
+    this.servicesGateway.broadcastCancelledByClient(id, driverId, {
       serviceId: id,
       status: ServiceStatus.CANCELLED,
-      driverId: cancelled.driverId,
+      driverId,
       event: 'cancelledByClient',
     });
-    if (!cancelled.driverId) {
-      this.withdrawOffers(cancelled);
+    if (!driverId) {
+      this.withdrawOffers(previous);
     }
-    return cancelled;
+    return this.findOne(id);
+  }
+
+  /** Scheduled moves this driver could book. Says nothing that identifies the client or their home. */
+  async findOpenForDriver(driverId: string) {
+    const vehicleType = await this.approvedVehicleType(driverId);
+    const services = await this.serviceModel.find({
+      status: ServiceStatus.SCHEDULED,
+      scheduledAt: { $gt: new Date() },
+      vehicleType: {
+        $in: Object.values(ServiceType).filter((type) => this.getCompatibleDriverVehicleTypes(type).includes(vehicleType)),
+      },
+    }).sort({ scheduledAt: 1 }).limit(50).exec();
+
+    return services.map((service) => ({
+      serviceId: String(service._id),
+      scheduledAt: service.scheduledAt,
+      originArea: withoutHouseNumber(service.originAddress),
+      destinationArea: withoutHouseNumber(service.destinationAddress),
+      vehicleType: service.vehicleType,
+      totalPrice: service.totalPrice,
+      helpersCount: service.helpersCount,
+      inventorySummary: this.summarizeInventory(service),
+    }));
+  }
+
+  /** Commits a driver to a scheduled move. They stay on the market until they set off. */
+  async bookScheduled(id: string, driverId: string): Promise<Service> {
+    const vehicleType = await this.approvedVehicleType(driverId);
+    const service = await this.findOne(id);
+    if (!this.getCompatibleDriverVehicleTypes(service.vehicleType).includes(vehicleType)) {
+      throw new ForbiddenException('Tu vehículo no es adecuado para este trasteo');
+    }
+
+    const booked = await this.serviceModel.findOneAndUpdate(
+      { _id: id, status: ServiceStatus.SCHEDULED, scheduledAt: { $gt: new Date() } },
+      { $set: { status: ServiceStatus.BOOKED, driverId } },
+      { new: true },
+    ).exec();
+    if (!booked) {
+      throw new ConflictException('Este trasteo ya no está disponible');
+    }
+
+    // Checked after taking it: of two simultaneous bookings, at least one sees the other.
+    const at = booked.scheduledAt!.getTime();
+    const overlaps = await this.serviceModel.exists({
+      _id: { $ne: booked._id },
+      driverId,
+      status: ServiceStatus.BOOKED,
+      scheduledAt: {
+        $gt: new Date(at - SCHEDULING.bookingGapMs),
+        $lt: new Date(at + SCHEDULING.bookingGapMs),
+      },
+    });
+    if (overlaps) {
+      await this.returnToOpenList(id, driverId);
+      throw new ConflictException('Ya reservaste otro trasteo a una hora cercana');
+    }
+
+    this.servicesGateway.broadcastServiceUpdate(id, { serviceId: id, status: ServiceStatus.BOOKED, driverId });
+    this.servicesGateway.broadcastDriverAssigned(id, {
+      serviceId: id,
+      driver: await this.getDriverSummary(driverId),
+    });
+    return booked;
+  }
+
+  /** The driver cannot make it: the move is open again for others. */
+  async giveBackBooking(id: string, driverId: string): Promise<{ serviceId: string; status: ServiceStatus }> {
+    await this.findOne(id);
+    if (!(await this.returnToOpenList(id, driverId))) {
+      throw new ConflictException('Este trasteo no está reservado por ti o ya empezó');
+    }
+    this.servicesGateway.removeDriverFromService(id, driverId);
+    this.servicesGateway.broadcastServiceUpdate(id, {
+      serviceId: id,
+      status: ServiceStatus.SCHEDULED,
+      event: 'bookingReturned',
+    });
+    return { serviceId: id, status: ServiceStatus.SCHEDULED };
+  }
+
+  private async returnToOpenList(id: string, driverId: string): Promise<boolean> {
+    const { modifiedCount } = await this.serviceModel.updateOne(
+      { _id: id, driverId, status: ServiceStatus.BOOKED },
+      { $set: { status: ServiceStatus.SCHEDULED }, $unset: { driverId: 1 } },
+    );
+    return modifiedCount > 0;
+  }
+
+  /** The driver of a booking sets off: from here on it is a trip like any other. */
+  private async startBooked(service: Service, driverId: string): Promise<Service> {
+    const id = String(service._id);
+    if (service.scheduledAt && service.scheduledAt > fromNow(SCHEDULING.startWindowMs)) {
+      throw new ConflictException('Podrás empezar desde 3 horas antes de la hora acordada');
+    }
+    if (await this.hasActiveTrip(driverId)) {
+      throw new ConflictException('Termina tu viaje activo antes de empezar este');
+    }
+    if (!(await this.reserveDriver(driverId))) {
+      throw new ConflictException('Actívate como disponible en Inicio para empezar el viaje');
+    }
+
+    const started = await this.claim(
+      id,
+      driverId,
+      { status: ServiceStatus.BOOKED, driverId },
+      { status: ServiceStatus.DRIVER_ACCEPTED, acceptedAt: new Date() },
+    );
+    if (!started) {
+      throw new ConflictException('El trasteo cambió. Actualiza e intenta de nuevo');
+    }
+    this.servicesGateway.broadcastDriverAccepted(id, { serviceId: id, status: started.status, driverId });
+    return started;
+  }
+
+  private async hasActiveTrip(driverId: string): Promise<boolean> {
+    return !!(await this.serviceModel.exists({ driverId, status: { $in: ACTIVE_TRIP_STATUSES } }));
+  }
+
+  private async approvedVehicleType(driverId: string): Promise<DriverVehicleType> {
+    const driver = await this.userModel.findById(driverId).select('isApproved isActiveDriver vehicleType').lean().exec();
+    if (!driver?.isApproved || !driver.isActiveDriver) {
+      throw new ForbiddenException('Tu cuenta de conductor está pendiente de aprobación');
+    }
+    return driver.vehicleType as DriverVehicleType;
+  }
+
+  private summarizeInventory({ inventory }: Service) {
+    return {
+      rooms: inventory?.rooms,
+      boxesEstimated: inventory?.boxesEstimated,
+      largeItemsCount: inventory?.largeItems?.length ?? 0,
+      largeItems: (inventory?.largeItems ?? []).map(({ type, quantity }) => ({ type, quantity })),
+      floorOrigin: inventory?.floorOrigin,
+      floorDestination: inventory?.floorDestination,
+      elevatorOrigin: inventory?.elevatorOrigin ?? false,
+      elevatorDestination: inventory?.elevatorDestination ?? false,
+      hasFragileItems: inventory?.hasFragileItems,
+    };
   }
 
   /** Closes the offer on the screen of every driver who may still be looking at it. */
@@ -283,7 +502,7 @@ export class ServicesService implements OnModuleInit {
       if (rejectedDriverIds.includes(driverId) || expiredDriverIds.includes(driverId)) continue;
       this.servicesGateway.broadcastDriverOfferTaken(driverId, {
         serviceId: String(service._id),
-        status: service.status,
+        status: ServiceStatus.CANCELLED,
       });
     }
   }
@@ -303,6 +522,13 @@ export class ServicesService implements OnModuleInit {
       }
       if (updateServiceStatusDto.driverId) {
         throw new ForbiddenException('Drivers cannot change the assigned driver');
+      }
+      if (currentStatus === ServiceStatus.BOOKED) {
+        if (nextStatus === ServiceStatus.DRIVER_ACCEPTED) {
+          return this.startBooked(service, actor.userId);
+        }
+        // Cancelling is up to the client; a driver who cannot make it gives the booking back.
+        throw new ForbiddenException('Devuelve la reserva si no puedes hacer este trasteo');
       }
       // The only assignment step a driver owns: confirming a trip an admin gave them.
       const confirmsAssignment =
@@ -338,7 +564,7 @@ export class ServicesService implements OnModuleInit {
     }
 
     const tripEnded = [ServiceStatus.COMPLETED, ServiceStatus.CANCELLED].includes(nextStatus);
-    if (tripEnded && currentStatus !== nextStatus && updatedService.driverId) {
+    if (tripEnded && ACTIVE_TRIP_STATUSES.includes(currentStatus) && updatedService.driverId) {
       await this.releaseDriver(updatedService.driverId);
     }
 
@@ -462,7 +688,11 @@ export class ServicesService implements OnModuleInit {
     if (running) {
       return running;
     }
-    const search = this.beginSearch(serviceId, service.status);
+    return this.launchSearch(serviceId, service.status);
+  }
+
+  private async launchSearch(serviceId: string, currentStatus: Service['status']): Promise<Service> {
+    const search = this.beginSearch(serviceId, currentStatus);
     this.runningSearches.set(serviceId, search);
     try {
       return await search;
@@ -620,31 +850,37 @@ export class ServicesService implements OnModuleInit {
    * Gives the service to a reserved driver. Only the first caller wins: the filter requires the
    * service to still be unassigned. The reservation is undone if the claim is lost or fails.
    */
-  private async claimService(serviceId: string, driverId: string, status: ServiceStatus) {
+  private claimService(serviceId: string, driverId: string, status: ServiceStatus) {
+    const acceptedAt = status === ServiceStatus.DRIVER_ACCEPTED ? { acceptedAt: new Date() } : {};
+    return this.claim(
+      serviceId,
+      driverId,
+      { status: ServiceStatus.SEARCHING_DRIVER, $or: [{ driverId: { $exists: false } }, { driverId: null }] },
+      { driverId, status, ...acceptedAt },
+    );
+  }
+
+  private async claim(
+    serviceId: string,
+    driverId: string,
+    expected: Record<string, unknown>,
+    changes: { status: ServiceStatus; driverId?: string; acceptedAt?: Date },
+  ) {
     try {
-      const claimed = await this.tryClaim(serviceId, driverId, status);
+      const claimed = await this.serviceModel.findOneAndUpdate(
+        { _id: serviceId, ...expected },
+        { $set: changes },
+        { new: true },
+      ).exec();
       if (!claimed) await this.releaseDriver(driverId);
       return claimed;
     } catch (err) {
       // The write may have been applied and only its reply lost: then the driver does have the trip.
       // If that cannot be checked either, the reservation simply lapses.
-      const unclaimed = await this.serviceModel.exists({ _id: serviceId, driverId }).then((s) => !s, () => false);
+      const unclaimed = await this.serviceModel.exists({ _id: serviceId, driverId, status: changes.status }).then((s) => !s, () => false);
       if (unclaimed) await this.releaseDriver(driverId);
       throw err;
     }
-  }
-
-  private tryClaim(serviceId: string, driverId: string, status: ServiceStatus) {
-    const acceptedAt = status === ServiceStatus.DRIVER_ACCEPTED ? { acceptedAt: new Date() } : {};
-    return this.serviceModel.findOneAndUpdate(
-      {
-        _id: serviceId,
-        status: ServiceStatus.SEARCHING_DRIVER,
-        $or: [{ driverId: { $exists: false } }, { driverId: null }],
-      },
-      { $set: { driverId, status, ...acceptedAt } },
-      { new: true },
-    ).exec();
   }
 
   private async getDriverSummary(driverId: string) {
@@ -670,7 +906,7 @@ export class ServicesService implements OnModuleInit {
       if (!driver.isApproved || !driver.isActiveDriver) {
         throw new ForbiddenException('Tu cuenta de conductor está pendiente de aprobación');
       }
-      if (await this.serviceModel.exists({ driverId: userId, status: { $in: ACTIVE_TRIP_STATUSES } })) {
+      if (await this.hasActiveTrip(userId)) {
         throw new ConflictException('Termina tu viaje activo antes de recibir nuevas solicitudes');
       }
     }
@@ -713,6 +949,10 @@ export class ServicesService implements OnModuleInit {
     }
     if (!approved) {
       await this.syncDriverAvailability(driverId, false);
+      const bookings = await this.serviceModel.find({ driverId, status: ServiceStatus.BOOKED }).select('_id').lean();
+      for (const { _id } of bookings) {
+        await this.giveBackBooking(String(_id), driverId);
+      }
     }
     return updated;
   }
@@ -784,6 +1024,7 @@ export class ServicesService implements OnModuleInit {
 
       const radiusMeters = this.assignmentRadiiMeters[radiusIndex];
       const excludedDriverIds = new Set([
+        ...(await this.driversWithBookingSoon()),
         ...(service.assignment?.offeredDriverIds ?? []),
         ...(service.assignment?.rejectedDriverIds ?? []),
         ...(service.assignment?.expiredDriverIds ?? []),
@@ -850,17 +1091,8 @@ export class ServicesService implements OnModuleInit {
           vehicleType: service.vehicleType,
           totalPrice: service.totalPrice,
           helpersCount: service.helpersCount,
-          inventorySummary: {
-            rooms: service.inventory?.rooms,
-            boxesEstimated: service.inventory?.boxesEstimated,
-            largeItemsCount: service.inventory?.largeItems?.length ?? 0,
-            largeItems: (service.inventory?.largeItems ?? []).map(({ type, quantity }) => ({ type, quantity })),
-            floorOrigin: service.inventory?.floorOrigin,
-            floorDestination: service.inventory?.floorDestination,
-            elevatorOrigin: service.inventory?.elevatorOrigin ?? false,
-            elevatorDestination: service.inventory?.elevatorDestination ?? false,
-            hasFragileItems: service.inventory?.hasFragileItems,
-          },
+          scheduledAt: service.scheduledAt?.toISOString(),
+          inventorySummary: this.summarizeInventory(service),
         });
       }
 
@@ -903,7 +1135,40 @@ export class ServicesService implements OnModuleInit {
     await this.markAssignmentTerminal(serviceId, terminalStatus);
   }
 
+  /** They would not be back in time from an immediate trip. */
+  private async driversWithBookingSoon(): Promise<string[]> {
+    const ids = await this.serviceModel.distinct('driverId', {
+      status: ServiceStatus.BOOKED,
+      // One left unattended long ago must not keep them without work.
+      scheduledAt: { $gt: fromNow(-SCHEDULING.bookingGapMs), $lt: fromNow(SCHEDULING.startWindowMs) },
+    });
+    return ids.map(String);
+  }
+
+  /** A search for a scheduled move that found nobody waits for the next round. */
+  private async postponeScheduledSearch(serviceId: string): Promise<boolean> {
+    const { modifiedCount } = await this.serviceModel.updateOne(
+      {
+        _id: serviceId,
+        status: ServiceStatus.SEARCHING_DRIVER,
+        driverId: null,
+        scheduledAt: { $gt: fromNow(-SCHEDULING.searchGraceMs) },
+      },
+      {
+        $set: { status: ServiceStatus.SCHEDULED, nextSearchAt: fromNow(SCHEDULING.searchRetryMs) },
+        $unset: { 'assignment.activeOfferBatchId': '' },
+      },
+    );
+    if (modifiedCount) {
+      this.servicesGateway.broadcastServiceUpdate(serviceId, { serviceId, status: ServiceStatus.SCHEDULED });
+    }
+    return modifiedCount > 0;
+  }
+
   private async markAssignmentTerminal(serviceId: string, status: ServiceStatus): Promise<void> {
+    if (await this.postponeScheduledSearch(serviceId)) {
+      return;
+    }
     const updatedService = await this.serviceModel.findOneAndUpdate(
       {
         _id: serviceId,
@@ -1039,6 +1304,8 @@ export class ServicesService implements OnModuleInit {
       [ServiceStatus.LOADING]: [ServiceStatus.IN_TRANSIT, ServiceStatus.CANCELLED],
       [ServiceStatus.IN_TRANSIT]: [ServiceStatus.UNLOADING, ServiceStatus.CANCELLED],
       [ServiceStatus.UNLOADING]: [ServiceStatus.COMPLETED, ServiceStatus.CANCELLED],
+      [ServiceStatus.SCHEDULED]: [ServiceStatus.CANCELLED],
+      [ServiceStatus.BOOKED]: [ServiceStatus.CANCELLED],
       [ServiceStatus.COMPLETED]: [],
       [ServiceStatus.CANCELLED]: [],
       [ServiceStatus.NO_DRIVERS_AVAILABLE]: [],

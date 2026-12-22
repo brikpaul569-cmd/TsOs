@@ -40,6 +40,8 @@ export interface DriverOfferPayload {
   vehicleType?: string;
   totalPrice?: number;
   helpersCount?: 0 | 1 | 2;
+  /** Only for moves that were scheduled in advance. */
+  scheduledAt?: string;
   inventorySummary?: {
     rooms?: number;
     boxesEstimated?: number;

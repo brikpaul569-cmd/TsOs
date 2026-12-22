@@ -32,10 +32,17 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /services/:id/start-driver-search` | Dueño y admin | Inicia la búsqueda por radios. Repetirla no abre una segunda |
 | `POST /services/:id/driver-response` | Conductor con oferta | `accept` (boolean). Solo un conductor puede ganar el servicio |
 | `PATCH /services/:id/status` | Conductor asignado y admin | Avanza el viaje. 409 si el estado cambió entretanto |
+| `GET /services/open` | Conductor aprobado | Trasteos programados sin conductor que su vehículo puede hacer. Sin número de casa, cliente ni notas |
+| `POST /services/:id/book` | Conductor aprobado | Reserva un trasteo programado. 409 si ya no está disponible o hay otra reserva a menos de 4 horas |
+| `DELETE /services/:id/book` | Conductor que lo reservó | Lo devuelve a la lista. 409 si ya empezó |
 | `POST /services/:id/cancel` | Dueño | Cancela antes de `LOADING`, libera al conductor y retira las ofertas. Repetirla no falla. 409 si la carga ya empezó o el viaje terminó |
 | `POST /services/:id/assign-driver` | Admin | Asigna un conductor manualmente; el conductor debe confirmar |
 | `POST /services/search-drivers` | Cliente | Conductores cercanos. `maxDistanceMeters` entre 1 y 50000 |
 | `POST /services/driver/location` | Conductor | Publica su posición. **Caduca a los 5 minutos**: hay que reenviarla aunque no se mueva |
+
+### Trasteos programados
+
+Con `scheduledAt` (entre 2 horas y 60 días después) el servicio nace en `SCHEDULED` y no usa `start-driver-search`. Un conductor lo reserva (`BOOKED`) sin dejar de recibir otros viajes, salvo en las 3 horas previas, cuando puede empezarlo con `PATCH /services/:id/status` y `DRIVER_ACCEPTED`. Sin reserva, desde 45 minutos antes se busca conductor cada 5 minutos; 30 minutos después de la hora termina en `NO_DRIVERS_AVAILABLE`.
 
 Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOADING → IN_TRANSIT → UNLOADING → COMPLETED`.
 

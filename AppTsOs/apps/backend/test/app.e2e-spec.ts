@@ -569,6 +569,195 @@ describe('Trasteos API (e2e)', () => {
       expect(await contact(driverA)).toBeUndefined();
     });
 
+    describe('scheduled moves', () => {
+      const HOUR = 3_600_000;
+      const inHours = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
+      const models = () => app.get<Connection>(getConnectionToken()).models;
+      const schedule = async (hours: number, extra: Record<string, unknown> = {}): Promise<string> => {
+        const res = await call('POST', '/services', client, serviceBody({
+          scheduledAt: inHours(hours), originAddress: 'Calle 45 # 13-20, Chapinero, Bogotá', notes: 'Timbre dañado', ...extra,
+        }));
+        expect(res.status).toBe(201);
+        expect(res.body.status).toBe('SCHEDULED');
+        return res.body._id;
+      };
+      const moveTo = (id: string, hours: number) =>
+        models().Service.updateOne({ _id: id }, { $set: { scheduledAt: new Date(Date.now() + hours * HOUR) } });
+      const book = (id: string, driver: Session) => call('POST', `/services/${id}/book`, driver);
+      const giveBack = (id: string, driver: Session) => call('DELETE', `/services/${id}/book`, driver);
+      const cancel = (id: string) => call('POST', `/services/${id}/cancel`, client);
+      const statusOf = async (id: string) => (await call('GET', `/services/${id}`, client)).body.status;
+      const isAvailable = async (driver: Session) => (await call('GET', '/drivers/me', driver)).body.available;
+      const launch = async () => {
+        const { ServicesService } = await import('../src/services/services.service');
+        await app.get(ServicesService).launchDueSearches();
+      };
+
+      it.each([['too soon', 1], ['in the past', -5], ['too far ahead', 24 * 61]])('rejects a date %s', async (_name, hours) => {
+        const res = await call('POST', '/services', client, serviceBody({ scheduledAt: inHours(hours as number) }));
+        expect(res.status).toBe(400);
+      });
+
+      it('prices the hour of the move, not the hour of the request', async () => {
+        // Next Tuesday at 07:00 in Bogota: peak hour.
+        const peak = new Date(Date.now() + 24 * HOUR);
+        while (peak.getUTCDay() !== 2) peak.setUTCDate(peak.getUTCDate() + 1);
+        peak.setUTCHours(12, 0, 0, 0);
+        const quote = await call('POST', '/services/quote', client, {
+          origin: ORIGIN, destination: DESTINATION, vehicleType: 'MEDIUM', helpersCount: 1, scheduledAt: peak.toISOString(),
+        });
+        expect(quote.body.peakHourSurcharge).toBe(10000);
+        const id = await schedule(48, { scheduledAt: peak.toISOString() });
+        expect((await call('GET', `/services/${id}`, client)).body.totalPrice).toBe(quote.body.estimatedPrice);
+        await cancel(id);
+      });
+
+      it('lists open moves to suitable drivers without revealing the client', async () => {
+        const id = await schedule(48);
+        const large = await schedule(48, { vehicleType: 'LARGE' });
+        const open = await call('GET', '/services/open', driverA);
+        const mine = open.body.find((s: any) => s.serviceId === id);
+        expect(mine).toMatchObject({ originArea: 'Calle 45, Chapinero, Bogotá', vehicleType: 'MEDIUM', helpersCount: 1 });
+        const text = JSON.stringify(open.body);
+        for (const secret of ['13-20', 'Timbre', client.id, 'client@test.co']) expect(text).not.toContain(secret);
+        // A van cannot take a large move.
+        expect(open.body.some((s: any) => s.serviceId === large)).toBe(false);
+        expect((await book(large, driverA)).status).toBe(403);
+        expect((await call('GET', '/services/open', client)).status).toBe(403);
+        await cancel(id);
+        await cancel(large);
+      });
+
+      it('is booked by exactly one driver, who stays on the market', async () => {
+        const id = await schedule(48);
+        const socket = await connect(client);
+        await socket.emitWithAck('joinService', id);
+        const assigned = new Promise<any>((resolve) => socket.once('driverAssigned', resolve));
+        const results = await Promise.all([book(id, driverA), book(id, driverB)]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+        const winner = results[0].status === 200 ? driverA : driverB;
+        const loser = winner === driverA ? driverB : driverA;
+        expect((await assigned).driver).toMatchObject({ driverId: winner.id, phone: '+573001112233' });
+        expect(await isAvailable(winner)).toBe(true);
+
+        const seen = await call('GET', `/services/${id}`, winner);
+        expect(seen.body).toMatchObject({ status: 'BOOKED', notes: 'Timbre dañado', client: { phone: '+573001112233' } });
+        expect((await call('GET', `/services/${id}`, loser)).status).toBe(403);
+        expect((await call('GET', '/services/open', loser)).body.some((s: any) => s.serviceId === id)).toBe(false);
+
+        // Neither starting days ahead nor cancelling for the client.
+        expect((await setStatus(id, winner, 'DRIVER_ACCEPTED')).status).toBe(409);
+        expect((await setStatus(id, winner, 'CANCELLED')).status).toBe(403);
+        await cancel(id);
+      });
+
+      it('does not let one driver book moves that overlap', async () => {
+        const ids = [await schedule(48), await schedule(50), await schedule(60)];
+        const results = await Promise.all(ids.slice(0, 2).map((id) => book(id, driverA)));
+        expect(results.filter((r) => r.status === 200).length).toBeLessThanOrEqual(1);
+        const booked = await models().Service.countDocuments({ _id: { $in: ids.slice(0, 2) }, status: 'BOOKED' });
+        expect(booked).toBeLessThanOrEqual(1);
+        expect((await book(ids[2], driverA)).status).toBe(200);
+        for (const id of ids) await cancel(id);
+      });
+
+      it('goes back to the list when the driver gives it back', async () => {
+        const id = await schedule(48);
+        await book(id, driverA);
+        expect((await giveBack(id, driverB)).status).toBe(409);
+        const socket = await connect(driverA);
+        await socket.emitWithAck('joinDriver', driverA.id);
+        expect(await socket.emitWithAck('joinService', id)).toEqual({ ok: true });
+        expect((await giveBack(id, driverA)).status).toBe(200);
+        expect(await statusOf(id)).toBe('SCHEDULED');
+        expect((await call('GET', `/services/${id}`, driverA)).status).toBe(403);
+        // They no longer hear about it either.
+        const heard: string[] = [];
+        socket.on('driverAssigned', (e: any) => heard.push(e.serviceId));
+        expect((await book(id, driverB)).status).toBe(200);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(heard).toEqual([]);
+        await cancel(id);
+      });
+
+      it('becomes a normal trip when the driver starts it', async () => {
+        const id = await schedule(48);
+        await book(id, driverA);
+        await moveTo(id, 2);
+        await call('PATCH', '/drivers/me/availability', driverA, { available: false });
+        expect((await setStatus(id, driverA, 'DRIVER_ACCEPTED')).status).toBe(409);
+        await goOnline(driverA);
+        expect((await setStatus(id, driverA, 'DRIVER_ACCEPTED')).status).toBe(200);
+        expect(await isAvailable(driverA)).toBe(false);
+        for (const s of ['DRIVER_ARRIVED', 'LOADING', 'IN_TRANSIT', 'UNLOADING', 'COMPLETED']) {
+          expect((await setStatus(id, driverA, s)).status).toBe(200);
+        }
+        expect(await isAvailable(driverA)).toBe(true);
+      });
+
+      it('cancelling a booking does not free a driver who is on another trip', async () => {
+        const booked = await schedule(48);
+        await book(booked, driverA);
+        const current = await offerTrip();
+        expect((await respond(current, driverA)).status).toBe(201);
+        expect((await cancel(booked)).status).toBe(200);
+        expect((await cancel(booked)).status).toBe(200);
+        expect(await isAvailable(driverA)).toBe(false);
+        await setStatus(current, admin, 'CANCELLED');
+        expect(await isAvailable(driverA)).toBe(true);
+      });
+
+      it('does not offer immediate trips to a driver with a booking coming up', async () => {
+        const id = await schedule(48);
+        await book(id, driverA);
+        await moveTo(id, 1);
+        const { body } = await call('POST', '/services', client, serviceBody());
+        await call('POST', `/services/${body._id}/start-driver-search`, client);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const { offeredDriverIds } = (await call('GET', `/services/${body._id}`, client)).body.assignment;
+        expect(offeredDriverIds).toEqual([driverB.id]);
+        await cancel(body._id);
+        await cancel(id);
+      });
+
+      it('searches for a driver shortly before when nobody booked, and tries again if none is found', async () => {
+        const far = await schedule(48);
+        const near = await schedule(48);
+        const nowhere = await schedule(48, { origin: { type: 'Point', coordinates: [-75.56, 6.24] } });
+        await moveTo(near, 0.5);
+        await moveTo(nowhere, 0.5);
+        await launch();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(await statusOf(far)).toBe('SCHEDULED');
+        expect(await statusOf(near)).toBe('SEARCHING_DRIVER');
+        // Not given up on: it waits for the next round.
+        const waiting = (await models().Service.findById(nowhere).lean()) as any;
+        expect(waiting.status).toBe('SCHEDULED');
+        expect(waiting.nextSearchAt.getTime()).toBeGreaterThan(Date.now());
+        expect((await respond(near, driverA)).status).toBe(201);
+        expect(await isAvailable(driverA)).toBe(false);
+
+        // Past its time there is no point in searching any more.
+        await models().Service.updateOne({ _id: nowhere }, { $set: { scheduledAt: new Date(Date.now() - HOUR) } });
+        await launch();
+        expect(await statusOf(nowhere)).toBe('NO_DRIVERS_AVAILABLE');
+        await cancel(near);
+        await cancel(far);
+      });
+
+      it('gives back the bookings of a driver who loses approval', async () => {
+        const id = await schedule(48);
+        await book(id, driverB);
+        await call('PATCH', `/drivers/${driverB.id}/approval`, admin, { approved: false });
+        expect(await statusOf(id)).toBe('SCHEDULED');
+        expect((await book(id, driverB)).status).toBe(403);
+        expect((await call('GET', '/services/open', driverB)).status).toBe(403);
+        await cancel(id);
+        await call('PATCH', `/drivers/${driverB.id}/approval`, admin, { approved: true });
+        await goOnline(driverB);
+      });
+    });
+
     it('takes a driver off the market when approval is revoked', async () => {
       await call('PATCH', `/drivers/${driverB.id}/approval`, admin, { approved: false });
       const found = await call('POST', '/services/search-drivers', client, { origin: ORIGIN });

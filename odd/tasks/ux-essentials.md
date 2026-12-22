@@ -10,6 +10,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S4**: the driver sees the client's name and phone and can call. Assumption: only while the trip is active.
 - **S5** (user, 2026-12-22): "seria 80 mil pesos colombiano aparte del acarreo es decir si es un ayudante y cantidad de pisos pero eso es un promedio". Chosen rule: "Se mantiene la tarifa del ayudante y cada piso de escaleras suma 17.500 por ayudante." Example: medium vehicle, one helper, third floor without elevator: 45.000 + 2 × 17.500 = 80.000. Assumptions: floor 1 is street level; pickup and delivery add up; without helpers nothing is charged because nobody is hired to carry.
 - **S6**: the client lists large items and leaves notes. The driver sees floors and large items before accepting, and the notes only afterwards, since they may hold personal details. Large items do not change the price.
+- **S7** (user, 2026-12-22): "si porfa" to: "Con anticipación (recomendado): el cliente reserva y los conductores ven los trasteos programados y los aceptan días antes." Assumptions: 2 hours to 60 days ahead; priced for the time of the move; approved drivers with a suitable vehicle see an open list without exact address, client or notes; a booking does not take the driver off the market; two bookings of one driver are at least 4 hours apart; the driver can start up to 3 hours before and can give the booking back; without a driver 45 minutes before, the normal search runs every 5 minutes until 30 minutes past the time.
 
 ## Tasks
 
@@ -19,8 +20,10 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T2 | S2-S4 | inline | done, c8c9eeb: app cancellation, contact card and notice to the driver |
 | T3 | S5-S6 | inline | done, cac5d16: backend stairs fare, item limits, notes, offer details |
 | T4 | S5-S6 | inline | done, in the commit that adds this line: app access step, large items, notes, driver view |
+| T5 | S7 | inline | in progress: backend scheduled services, open list, booking and fallback search |
+| T6 | S7 | inline | pending: app date choice, open list for drivers, booked trips |
 
-Later phases, each to be agreed before it starts: date and time; push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
+Later phases, each to be agreed before it starts: push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
 
 ## Log
 

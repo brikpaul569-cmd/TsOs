@@ -141,6 +141,11 @@ export class ServicesGateway implements OnGatewayInit, OnGatewayConnection {
     this.server.to(rooms).emit('serviceUpdated', payload);
   }
 
+  /** Stops sending a service to a driver who no longer has it. */
+  removeDriverFromService(serviceId: string, driverId: string) {
+    this.server.in(this.getDriverRoom(driverId)).socketsLeave(serviceId);
+  }
+
   broadcastDriverAssigned(serviceId: string, payload: DriverAssignedPayload) {
     this.server.to(serviceId).emit('driverAssigned', payload);
   }

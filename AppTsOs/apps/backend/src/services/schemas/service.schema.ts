@@ -126,6 +126,14 @@ export class Service extends Document {
   @Prop({ required: false })
   acceptedAt?: Date;
 
+  /** Agreed time of the move. Empty when it is requested for right now. */
+  @Prop({ required: false })
+  scheduledAt?: Date;
+
+  /** When to look for a driver again, after a search for a scheduled move found none. */
+  @Prop({ required: false })
+  nextSearchAt?: Date;
+
   @Prop({ required: false, type: String, enum: UserRole })
   cancelledBy?: UserRole;
 
@@ -200,3 +208,5 @@ export const ServiceSchema = SchemaFactory.createForClass(Service);
 
 // Registrar el índice espacial 2dsphere en el origen para búsquedas geoespaciales eficientes
 ServiceSchema.index({ origin: '2dsphere' });
+// Open list, overlap checks and the job that launches due searches.
+ServiceSchema.index({ status: 1, scheduledAt: 1 });

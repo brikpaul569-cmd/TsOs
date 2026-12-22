@@ -11,6 +11,10 @@ export enum ServiceStatus {
   CANCELLED = 'CANCELLED',
   NO_DRIVERS_AVAILABLE = 'NO_DRIVERS_AVAILABLE',
   CANCELED_BY_TIMEOUT = 'CANCELED_BY_TIMEOUT',
+  /** For a later date, waiting for a driver to book it. */
+  SCHEDULED = 'SCHEDULED',
+  /** For a later date and with a driver, who has not set off yet. */
+  BOOKED = 'BOOKED',
 
   PENDING = 'PENDING',
   SEARCHING = 'SEARCHING',
@@ -39,6 +43,8 @@ export const ServiceStatusMap: Record<ServiceStatus, ServiceStatus> = {
   [ServiceStatus.CANCELLED]: ServiceStatus.CANCELLED,
   [ServiceStatus.NO_DRIVERS_AVAILABLE]: ServiceStatus.NO_DRIVERS_AVAILABLE,
   [ServiceStatus.CANCELED_BY_TIMEOUT]: ServiceStatus.CANCELED_BY_TIMEOUT,
+  [ServiceStatus.SCHEDULED]: ServiceStatus.SCHEDULED,
+  [ServiceStatus.BOOKED]: ServiceStatus.BOOKED,
 };
 
 export const normalizeServiceStatus = (status: ServiceStatus): ServiceStatus => ServiceStatusMap[status] ?? status;
