@@ -13,8 +13,8 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 
 | ID | Specs | Route | Status |
 |----|-------|-------|--------|
-| T1 | S2-S4 | inline | in progress: backend cancellation and client contact |
-| T2 | S2-S4 | inline | pending: app cancellation, contact card and notice to the driver |
+| T1 | S2-S4 | inline | done, 82ec598: backend cancellation and client contact |
+| T2 | S2-S4 | inline | done, c8c9eeb: app cancellation, contact card and notice to the driver |
 
 Later phases, each to be agreed before it starts: date and time, floor and elevator, large items; push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
 
@@ -22,3 +22,7 @@ Later phases, each to be agreed before it starts: date and time, floor and eleva
 
 - L1 (2026-12-22): "en cuanto a experiencia de usuario que le hace falta a la app", then S1.
 - Finding: the search cascade sends offers without checking that the trip is still being searched, so a trip cancelled during the lookup would still be offered.
+- T1: `POST /services/:id/cancel` changes the status in one conditional write, so it cannot be lost to a simultaneous acceptance. The cascade now stops if the trip is no longer being searched. RED: 6 new e2e tests failed first. GREEN: 31 unit and 35 e2e tests, tsc clean.
+- T2: events that arrive after a trip has ended are ignored. The driver app now joins its own room even when unavailable, since a driver on a trip always is. Tests written before the code but not run red. GREEN: 61 Flutter tests, analyzer clean.
+- Not covered: with the app closed the driver is not told (needs push notifications). Cancelling is free and unlimited. The driver has no cancel button in the app, though the server allows it. Not tried on phones.
+- Risk: item 4 (cancellation races with acceptance, driver steps and offers).
