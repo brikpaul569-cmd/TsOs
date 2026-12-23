@@ -63,6 +63,10 @@ export class User extends Document {
   @Prop({ required: false, index: { sparse: true } })
   deletedAt?: Date;
 
+  /** Last attempt at erasing its personal data. */
+  @Prop({ required: false })
+  eraseTriedAt?: Date;
+
   /** When its personal data was gone. */
   @Prop({ required: false })
   erasedAt?: Date;

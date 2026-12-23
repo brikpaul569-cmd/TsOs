@@ -35,6 +35,10 @@ export class RatingsService {
       { $setOnInsert: { ...key, toUserId, stars, tags: tags ?? [], ...(comment ? { comment } : {}) } },
       { new: true, upsert: true },
     ).exec();
+    // Checked after saving: a deletion that started before did not see this comment.
+    if (rating.comment && await this.userModel.exists({ _id: { $in: [actor.userId, toUserId] }, deletedAt: { $ne: null } })) {
+      await this.ratingModel.updateOne({ _id: rating._id }, { $unset: { comment: 1 } });
+    }
     await this.refreshAverage(toUserId);
     return { stars: rating.stars };
   }
@@ -59,7 +63,7 @@ export class RatingsService {
       { $group: { _id: null, average: { $avg: '$stars' } } },
     ]);
     if (result) {
-      await this.userModel.updateOne({ _id: userId }, { $set: { rating: Math.round(result.average * 100) / 100 } }).exec();
+      await this.userModel.updateOne({ _id: userId, deletedAt: null }, { $set: { rating: Math.round(result.average * 100) / 100 } }).exec();
     }
   }
 }

@@ -1263,6 +1263,71 @@ describe('Trasteos API (e2e)', () => {
     });
   });
 
+  describe('account deletion, later on', () => {
+    const erase = (session: Session) => call('POST', '/account/delete', session, { password: PASSWORD });
+    const byId = async (id: string) => (await db.collection('users').find({}).toArray()).find((u) => String(u._id) === id)!;
+
+    it('keeps no comment about, nor average of, someone rated after leaving', async () => {
+      const user = await register('user', 'rated-late@test.co');
+      const { body } = await call('POST', '/services', user, serviceBody());
+      await db.models.Service.updateOne({ _id: body._id }, { $set: { status: 'COMPLETED', driverId: driverA.id } });
+      expect((await erase(user)).status).toBe(200);
+      const rated = await call('POST', `/services/${body._id}/rating`, driverA, { stars: 5, comment: 'Ana del 301' });
+      expect(rated.body.stars).toBe(5);
+      const [rating] = await db.collection('ratings').find({ serviceId: body._id }).toArray();
+      expect(rating.stars).toBe(5);
+      expect(rating.comment).toBeUndefined();
+      expect((await byId(user.id)).rating).toBe(0);
+    });
+
+    it('cannot be blocked by someone taking the replacement email', async () => {
+      const user = await register('user', 'predictable@test.co');
+      await register('user', `${user.id}@deleted.invalid`);
+      expect((await erase(user)).status).toBe(200);
+      expect((await byId(user.id)).name).toBe('Usuario eliminado');
+    });
+
+    it('gets to every interrupted deletion, however many keep failing', async () => {
+      const { AccountService } = await import('../src/users/account.service');
+      const { UsersService } = await import('../src/users/users.service');
+      const users = db.collection('users');
+      const old = new Date(Date.now() - 120_000);
+      await users.insertMany(Array.from({ length: 20 }, (_, i) => ({ email: `stuck-${i}@x`, name: 'Stuck', role: 'USER', deletedAt: old })));
+      const { insertedId } = await users.insertOne({ email: 'last@x', name: 'Last', role: 'USER', deletedAt: old });
+      const files = app.get(UsersService);
+      const original = files.deleteDocuments.bind(files);
+      const failing = jest.spyOn(files, 'deleteDocuments').mockImplementation(async (id) => {
+        if (id !== String(insertedId)) throw new Error('storage down');
+        return original(id);
+      });
+      await app.get(AccountService).finishInterrupted();
+      await app.get(AccountService).finishInterrupted();
+      failing.mockRestore();
+      expect((await byId(String(insertedId))).erasedAt).toBeInstanceOf(Date);
+      await users.deleteMany({ deletedAt: old });
+    });
+
+    it('does not leave behind a trip whose request failed', async () => {
+      const { ServicesService } = await import('../src/services/services.service');
+      const model = (app.get(ServicesService) as any).userModel;
+      const before = await db.models.Service.countDocuments({ userId: client.id });
+      const { exists } = model;
+      let calls = 0;
+      // The first lookup is the one of the session.
+      model.exists = (...args: unknown[]) => {
+        calls += 1;
+        return calls === 1 ? exists.apply(model, args) : Promise.reject(new Error('database down'));
+      };
+      try {
+        expect((await call('POST', '/services', client, serviceBody())).status).toBe(500);
+      } finally {
+        delete model.exists;
+      }
+      expect(calls).toBe(2);
+      expect(await db.models.Service.countDocuments({ userId: client.id })).toBe(before);
+    });
+  });
+
   it('rate limits credential endpoints', async () => {
     const attempts = await Promise.all(
       Array.from({ length: 25 }, () => call('POST', '/auth/login', undefined, { email: 'x@test.co', password: PASSWORD })),

@@ -265,9 +265,13 @@ export class ServicesService implements OnModuleInit {
       status: scheduledAt ? ServiceStatus.SCHEDULED : ServiceStatus.CREATED,
     });
     // Checked after saving: a deletion that started before did not see this trip.
-    if (await this.userModel.exists({ _id: userId, deletedAt: { $ne: null } })) {
+    try {
+      if (await this.userModel.exists({ _id: userId, deletedAt: { $ne: null } })) {
+        throw new ForbiddenException('Tu cuenta ya no existe');
+      }
+    } catch (err) {
       await this.serviceModel.deleteOne({ _id: created._id });
-      throw new ForbiddenException('Tu cuenta ya no existe');
+      throw err;
     }
     return created;
   }

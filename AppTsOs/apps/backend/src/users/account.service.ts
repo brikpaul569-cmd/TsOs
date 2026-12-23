@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { UserRole } from '@trasteos/shared';
 import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'crypto';
 import { Model } from 'mongoose';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { RatingsService } from '../services/ratings.service';
@@ -57,7 +58,8 @@ export class AccountService {
   async finishInterrupted(): Promise<void> {
     const pending = await this.userModel
       .find({ deletedAt: { $lt: new Date(Date.now() - 60_000) }, erasedAt: null })
-      .select('role').limit(20).lean().exec();
+      // Those that keep failing, such as with unreachable storage, must not hold back the rest.
+      .sort({ eraseTriedAt: 1 }).select('role').limit(20).lean().exec();
     for (const { _id, role } of pending) {
       await this.erase(String(_id), role).catch((err: Error) =>
         this.logger.error(`[account] ${_id} still not erased: ${err.message}`));
@@ -71,11 +73,12 @@ export class AccountService {
       {
         $set: {
           name: 'Usuario eliminado',
-          // Unique, and never a real address, so the original can be registered again.
-          email: `${userId}@deleted.invalid`,
+          // Unique and impossible to guess, or someone could register it first and block this.
+          email: `${randomUUID()}@deleted.invalid`,
           passwordHash: 'deleted',
           rating: 0,
           lastLocation: { type: 'Point', coordinates: [0, 0] },
+          eraseTriedAt: new Date(),
         },
         $unset: {
           phone: 1, vehicle: 1, vehicleType: 1, vehiclePlate: 1, vehicleBrand: 1, vehicleColor: 1, cargoCapacity: 1, reservedAt: 1,
