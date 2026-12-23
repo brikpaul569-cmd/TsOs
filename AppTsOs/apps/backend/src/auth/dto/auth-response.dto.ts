@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { UserRole } from '@trasteos/shared';
+import { DocumentKind, UserRole } from '@trasteos/shared';
 
 class VehicleInfoDto {
   @ApiProperty({ example: 'ABC-123' })
@@ -13,6 +13,9 @@ class VehicleInfoDto {
 }
 
 class DocumentDto {
+  @ApiProperty({ enum: DocumentKind, required: false })
+  kind?: string;
+
   @ApiProperty({ example: 'document.pdf' })
   filename: string;
 

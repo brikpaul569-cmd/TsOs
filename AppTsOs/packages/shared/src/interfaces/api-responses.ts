@@ -22,6 +22,7 @@ export interface AuthUserResponse {
   available?: boolean;
   rating?: number;
   documents?: Array<{
+    kind?: string;
     filename: string;
     url: string;
     type?: string;

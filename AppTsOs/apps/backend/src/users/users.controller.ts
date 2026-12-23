@@ -1,4 +1,4 @@
-import { Controller, Get, Put, Patch, UseGuards, Body, UseInterceptors, UploadedFiles, Post, Query, Param, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Put, Patch, UseGuards, Body, UseInterceptors, UploadedFiles, Post, Query, Param, BadRequestException, UploadedFile, ParseEnumPipe, StreamableFile, Header } from '@nestjs/common';
 import * as multer from 'multer';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -9,9 +9,9 @@ import { UpdateAvailabilityDto } from './dto/update-availability.dto';
 import { UpdateApprovalDto } from './dto/update-approval.dto';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
-import { UserRole } from '@trasteos/shared';
+import { DocumentKind, UserRole } from '@trasteos/shared';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ServicesService } from '../services/services.service';
 
 const DOCUMENT_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
@@ -49,6 +49,15 @@ export class UsersController {
     return this.servicesService.setDriverApproval(id, dto.approved);
   }
 
+  @Get(':id/documents/:kind')
+  @Roles(UserRole.ADMIN)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Ver la foto de un documento de un conductor' })
+  async getDocument(@Param('id') id: string, @Param('kind', new ParseEnumPipe(DocumentKind)) kind: DocumentKind) {
+    const { content, type } = await this.usersService.readDocument(id, kind);
+    return new StreamableFile(content, { type });
+  }
+
   @Get('me')
   async getMe(@CurrentUser() user: AuthenticatedUser) {
     return this.usersService.getDriverProfile(user.userId);
@@ -78,6 +87,20 @@ export class UsersController {
   }))
   async uploadDocuments(@CurrentUser() user: AuthenticatedUser, @UploadedFiles() files: Express.Multer.File[]) {
     return this.usersService.addDocuments(user.userId, files || []);
+  }
+
+  @Put('me/documents/:kind')
+  @UseInterceptors(FileInterceptor('file', {
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_DOCUMENT_BYTES },
+  }))
+  @ApiOperation({ summary: 'Enviar la foto de un documento; reemplaza la anterior' })
+  async setDocument(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('kind', new ParseEnumPipe(DocumentKind)) kind: DocumentKind,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.usersService.setDocument(user.userId, kind, file?.buffer);
   }
 
   @Get('me/history')

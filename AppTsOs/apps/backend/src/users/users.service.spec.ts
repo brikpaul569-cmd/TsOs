@@ -1,4 +1,5 @@
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DocumentKind } from '@trasteos/shared';
 import { UsersService } from './users.service';
 
 describe('UsersService documents in S3', () => {
@@ -7,16 +8,25 @@ describe('UsersService documents in S3', () => {
   let service: UsersService;
   const lean = (value: unknown) => ({ select: () => ({ lean: () => ({ exec: async () => value }) }) });
   const updateOne = jest.fn();
+  const driverId = '66a1f0c266a1f0c266a1f0c2';
+  const photo = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+  let accountOpen: boolean;
 
   beforeEach(() => {
     documents = [];
+    accountOpen = true;
     updateOne.mockClear();
     send = jest.spyOn(S3Client.prototype, 'send').mockImplementation(async () => ({}));
     const userModel = {
       findOneAndUpdate: (_filter: unknown, update: any) => {
+        if (Array.isArray(update)) {
+          documents = [update[0].$set.documents.$concatArrays[1][0].$literal];
+          return lean(accountOpen ? { documents } : null);
+        }
         documents.push(...update.$push.documents.$each);
         return { select: () => ({ lean: async () => ({ documents }) }) };
       },
+      findOne: () => lean({ documents }),
       findById: () => lean({ documents }),
       updateOne,
     };
@@ -35,6 +45,28 @@ describe('UsersService documents in S3', () => {
     expect(del.input).toEqual({ Bucket: put.input.Bucket, Key: put.input.Key });
     expect(await (send.mock.contexts[1] as S3Client).config.region()).toBe('sa-east-1');
     expect(updateOne).toHaveBeenCalledWith({ _id: 'u1' }, { $set: { documents: [] } });
+  });
+
+  it('reads back the photo it stored, and says when it is gone', async () => {
+    await service.setDocument(driverId, DocumentKind.SOAT, photo);
+    send.mockResolvedValueOnce({ Body: { transformToByteArray: async () => new Uint8Array(photo) } });
+    expect(await service.readDocument(driverId, DocumentKind.SOAT)).toEqual({ content: photo, type: 'image/jpeg' });
+    const [put, get] = send.mock.calls.map(([command]) => command);
+    expect(get).toBeInstanceOf(GetObjectCommand);
+    expect(get.input).toEqual({ Bucket: put.input.Bucket, Key: put.input.Key });
+
+    send.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'NoSuchKey' }));
+    await expect(service.readDocument(driverId, DocumentKind.SOAT)).rejects.toThrow('Document not found');
+    send.mockRejectedValueOnce(new Error('no network'));
+    await expect(service.readDocument(driverId, DocumentKind.SOAT)).rejects.toThrow('no network');
+  });
+
+  it('removes a photo that arrives after the account was deleted', async () => {
+    accountOpen = false;
+    await expect(service.setDocument(driverId, DocumentKind.SOAT, photo)).rejects.toThrow('User not found');
+    const [put, del] = send.mock.calls.map(([command]) => command);
+    expect(del).toBeInstanceOf(DeleteObjectCommand);
+    expect(del.input.Key).toBe(put.input.Key);
   });
 
   it.each([

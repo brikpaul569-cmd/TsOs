@@ -279,6 +279,78 @@ describe('Trasteos API (e2e)', () => {
         process.chdir(cwd);
       }
     });
+
+    describe('required documents', () => {
+      const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+      const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+      const cwd = process.cwd();
+      let dir: string;
+      let sender: Session;
+
+      const send = (who: Session, kind: string, content: Buffer | null) => {
+        const form = new FormData();
+        if (content) form.append('file', new Blob([new Uint8Array(content)], { type: 'image/jpeg' }), 'foto.jpg');
+        return fetch(`${baseUrl}/drivers/me/documents/${kind}`, {
+          method: 'PUT', headers: { Authorization: `Bearer ${who.token}` }, body: form,
+        });
+      };
+      const view = (who: Session, kind: string, id = sender.id) =>
+        fetch(`${baseUrl}/drivers/${id}/documents/${kind}`, { headers: { Authorization: `Bearer ${who.token}` } });
+
+      beforeAll(async () => {
+        dir = require('fs').mkdtempSync(`${require('os').tmpdir()}/trasteos-`);
+        process.chdir(dir);
+        sender = await register('driver', 'papers@test.co');
+      });
+      afterAll(async () => {
+        process.chdir(cwd);
+        await db.collection('users').deleteOne({ email: 'papers@test.co' });
+      });
+
+      it('lets a driver send each one, and only an admin see it', async () => {
+        const sent = await send(sender, 'SOAT', JPEG);
+        expect(sent.status).toBe(200);
+        expect(await sent.json()).toEqual([{ kind: 'SOAT', uploadedAt: expect.any(String) }]);
+
+        const seen = await view(admin, 'SOAT');
+        expect(seen.status).toBe(200);
+        expect(seen.headers.get('content-type')).toBe('image/jpeg');
+        expect(seen.headers.get('cache-control')).toBe('no-store');
+        expect(Buffer.from(await seen.arrayBuffer())).toEqual(JPEG);
+        for (const other of [sender, driverB, client]) expect((await view(other, 'SOAT')).status).toBe(403);
+        expect((await fetch(`${baseUrl}/drivers/${sender.id}/documents/SOAT`)).status).toBe(401);
+        expect((await send(client, 'SOAT', JPEG)).status).toBe(403);
+      });
+
+      it('replaces the one already sent, without keeping the old file', async () => {
+        await send(sender, 'LICENSE', JPEG);
+        const list = await (await send(sender, 'SOAT', PNG)).json();
+        expect(list.map((d: any) => d.kind).sort()).toEqual(['LICENSE', 'SOAT']);
+        const seen = await view(admin, 'SOAT');
+        expect(seen.headers.get('content-type')).toBe('image/png');
+        expect(Buffer.from(await seen.arrayBuffer())).toEqual(PNG);
+        expect(require('fs').readdirSync(`${dir}/uploads`)).toHaveLength(2);
+      });
+
+      it('keeps them all when several arrive at once', async () => {
+        await Promise.all(['LICENSE', 'OWNERSHIP_CARD', 'SOAT', 'SOAT'].map((kind) => send(sender, kind, JPEG)));
+        const { documents } = await db.collection('users').findOne({ email: 'papers@test.co' }) as any;
+        expect(documents.map((d: any) => d.kind).sort()).toEqual(['LICENSE', 'OWNERSHIP_CARD', 'SOAT']);
+      });
+
+      it('rejects what is not a photo, whatever it claims to be', async () => {
+        expect((await send(sender, 'SOAT', Buffer.from('<script>'))).status).toBe(400);
+        expect((await send(sender, 'SOAT', null)).status).toBe(400);
+        expect((await send(sender, 'PASSPORT', JPEG)).status).toBe(400);
+      });
+
+      it('answers 404 for what was never sent or is gone', async () => {
+        expect((await view(admin, 'SOAT', driverB.id)).status).toBe(404);
+        expect((await view(admin, 'SOAT', 'nope')).status).toBe(404);
+        require('fs').rmSync(`${dir}/uploads`, { recursive: true });
+        expect((await view(admin, 'SOAT')).status).toBe(404);
+      });
+    });
   });
 
   describe('assignment and trip', () => {

@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
-import { UserRole, DriverVehicleType } from '@trasteos/shared';
+import { DocumentKind, UserRole, DriverVehicleType } from '@trasteos/shared';
 
 @Schema({ _id: false })
 export class Vehicle {
@@ -79,6 +79,8 @@ export class User extends Document {
 
   @Prop({
     type: [{
+      // Missing in the ones sent without saying what they are.
+      kind: { type: String, enum: Object.values(DocumentKind) },
       filename: String,
       url: String,
       // `type` must be nested: a bare `type: String` makes Mongoose cast the whole entry to a string.
@@ -89,6 +91,7 @@ export class User extends Document {
     default: [],
   })
   documents?: Array<{
+    kind?: DocumentKind;
     filename: string;
     url: string;
     type?: string;
