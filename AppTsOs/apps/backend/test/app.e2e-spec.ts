@@ -639,6 +639,12 @@ describe('Trasteos API (e2e)', () => {
         // Joins the search under way instead of starting it over.
         await call('POST', `/services/${id}/start-driver-search`, client);
         expect(await startedAt()).toBe(before);
+
+        // Given the trip again by an admin, leaving it is a new cancellation.
+        const again = await call('POST', `/services/${id}/assign-driver`, admin, { driverId: driverA.id });
+        expect(again.status).toBeLessThan(300);
+        expect((await giveUp(id, driverA, 'TOO_FAR')).status).toBe(200);
+        expect((await call('GET', `/services/${id}`, client)).body).toMatchObject({ status: 'SEARCHING_DRIVER', driver: null });
         await cancel(id);
       });
 

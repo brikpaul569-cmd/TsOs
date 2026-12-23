@@ -458,7 +458,8 @@ export class ServicesService implements OnModuleInit {
       _id: id,
       $or: [
         { driverId, status: ServiceStatus.CANCELLED, cancelReason: { $ne: null } },
-        { bookingReturns: { $elemMatch: { driverId, reason: { $ne: null } } } },
+        // An admin may have given it back to them since: then it is theirs to cancel again.
+        { driverId: { $ne: driverId }, bookingReturns: { $elemMatch: { driverId, reason: { $ne: null } } } },
       ],
     }));
   }
