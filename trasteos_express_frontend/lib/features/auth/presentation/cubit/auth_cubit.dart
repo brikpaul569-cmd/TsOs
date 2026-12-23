@@ -134,8 +134,10 @@ class AuthCubit extends Cubit<AuthState> {
 
   /// Brings what may have changed since the sign-in. Without connection, what is on screen stays.
   Future<void> refreshUser() async {
+    final before = state;
     final result = await authRepository.getCurrentUser();
-    if (isClosed || state is! Authenticated) return;
+    // Anything that changed meanwhile is newer than this reply.
+    if (isClosed || before is! Authenticated || state != before) return;
     result.fold((_) {}, (user) => emit(Authenticated(user)));
   }
 

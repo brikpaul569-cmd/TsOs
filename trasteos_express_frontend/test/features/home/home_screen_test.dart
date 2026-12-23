@@ -115,7 +115,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('the profile brings the current rating, answers questions and signs out', (tester) async {
+  testWidgets('the profile brings the current rating and answers questions', (tester) async {
     await showHome(tester, client);
     await sl<FlutterSecureStorage>().write(key: AppConstants.jwtStorageKey, value: 't');
     when(() => remote.getMe()).thenAnswer((_) async => UserModel.fromJson(const {
@@ -126,7 +126,7 @@ void main() {
     expect(find.text('Aún sin calificaciones'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('4.5 de 5'), findsOneWidget);
-    expect(find.text('Vehículo'), findsNothing);
+    expect(find.byIcon(Icons.local_shipping_outlined), findsOneWidget, reason: 'only the trips tab, no vehicle');
 
     await tester.ensureVisible(find.text('¿Puedo cancelar?'));
     await tester.pump();

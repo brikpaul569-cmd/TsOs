@@ -111,10 +111,11 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<Either<Failure, UserEntity>> getCurrentUser() async {
     try {
+      final before = await _savedSession();
       final userModel = await remoteDatasource.getMe();
-      if (await secureStorage.read(key: AppConstants.jwtStorageKey) == null) {
-        // They signed out meanwhile: saving it would bring the session back.
-        return const Left(CacheFailure(message: 'No hay sesión guardada'));
+      if (await _savedSession() != before) {
+        // They signed out, someone else signed in or the user changed meanwhile: this reply is old.
+        return const Left(CacheFailure(message: 'La sesión cambió'));
       }
       await secureStorage.write(
         key: AppConstants.userStorageKey,
@@ -154,6 +155,11 @@ class AuthRepositoryImpl implements AuthRepository {
       return Left(UnexpectedFailure(message: e.toString()));
     }
   }
+
+  Future<(String?, String?)> _savedSession() async => (
+        await secureStorage.read(key: AppConstants.jwtStorageKey),
+        await secureStorage.read(key: AppConstants.userStorageKey),
+      );
 
   // ─── Helper interno ──────────────────────────────────────────────────────────
   Future<Either<Failure, UserEntity>> _saveAndReturn(
