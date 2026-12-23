@@ -76,7 +76,7 @@ export class AuthService {
 
   async login(loginDto: LoginDto): Promise<AuthResponse> {
     const normalizedEmail = loginDto.email.toLowerCase().trim();
-    const user = await this.userModel.findOne({ email: normalizedEmail }).select('+passwordHash');
+    const user = await this.userModel.findOne({ email: normalizedEmail, deletedAt: null }).select('+passwordHash');
     if (!user) {
       throw new UnauthorizedException('Invalid credentials');
     }

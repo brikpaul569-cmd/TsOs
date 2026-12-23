@@ -24,6 +24,6 @@ import { ServicesController } from './services.controller';
   ],
   controllers: [ServicesController],
   providers: [ServicesService, RatingsService, ServicesGateway],
-  exports: [ServicesService, ServicesGateway],
+  exports: [ServicesService, RatingsService, ServicesGateway],
 })
 export class ServicesModule {}

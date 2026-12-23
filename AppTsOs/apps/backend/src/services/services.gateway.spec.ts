@@ -27,7 +27,7 @@ describe('ServicesGateway', () => {
   beforeEach(() => {
     jwtService = { verify: jest.fn() };
     serviceModel = { findById: jest.fn() };
-    gateway = new ServicesGateway(jwtService as any, serviceModel as any);
+    gateway = new ServicesGateway(jwtService as any, serviceModel as any, { exists: async () => null } as any);
   });
 
   describe('handshake authentication', () => {

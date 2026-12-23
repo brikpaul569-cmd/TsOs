@@ -23,6 +23,7 @@ import type {
   AssignmentBatchPayload,
   DriverAvailabilityPayload,
 } from '@trasteos/shared';
+import { User } from '../users/schemas/user.schema';
 import { Service } from './schemas/service.schema';
 import { canViewService } from './service-access';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -53,6 +54,8 @@ export class ServicesGateway implements OnGatewayInit, OnGatewayConnection {
     private readonly jwtService: JwtService,
     @InjectModel(Service.name)
     private readonly serviceModel: Model<Service>,
+    @InjectModel(User.name)
+    private readonly userModel: Model<User>,
   ) {}
 
   /** Rejects any handshake that does not carry a valid JWT (auth.token or Authorization header). */
@@ -68,10 +71,19 @@ export class ServicesGateway implements OnGatewayInit, OnGatewayConnection {
     });
   }
 
-  handleConnection(client: AppSocket) {
+  async handleConnection(client: AppSocket) {
     const user = client.data?.user as AuthenticatedUser | undefined;
     if (user) client.join(this.getUserRoom(user.userId));
     this.logger.log(`Client connected: ${client.id} (user ${client.data?.user?.userId})`);
+    // The token may be older than the deletion of the account. If it cannot be checked, the
+    // connection stays: such an account has no trips left to hear about.
+    const deleted = user && await this.userModel.exists({ _id: user.userId, deletedAt: { $ne: null } }).catch(() => null);
+    if (deleted) client.disconnect(true);
+  }
+
+  /** Closes every connection of a user whose account no longer exists. */
+  disconnectUser(userId: string) {
+    this.server.in(this.getUserRoom(userId)).disconnectSockets(true);
   }
 
   @SubscribeMessage('joinService')

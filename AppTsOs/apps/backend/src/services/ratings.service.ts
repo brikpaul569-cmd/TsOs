@@ -44,6 +44,14 @@ export class RatingsService {
     return rating?.stars ?? null;
   }
 
+  /** What they wrote and what was written about them. The stars stay: they are part of others' averages. */
+  async eraseComments(userId: string): Promise<void> {
+    await this.ratingModel.updateMany(
+      { $or: [{ fromUserId: userId }, { toUserId: userId }] },
+      { $unset: { comment: 1 } },
+    );
+  }
+
   /** Recomputed from every rating, so a failed or repeated update corrects itself. */
   private async refreshAverage(userId: string): Promise<void> {
     const [result] = await this.ratingModel.aggregate<{ average: number }>([

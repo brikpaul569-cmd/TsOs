@@ -3,6 +3,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from './schemas/user.schema';
 import { UsersService } from './users.service';
 import { UsersController } from './users.controller';
+import { AccountController } from './account.controller';
+import { AccountService } from './account.service';
 import { Service as Trip, ServiceSchema } from '../services/schemas/service.schema';
 import { ServicesModule } from '../services/services.module';
 
@@ -14,8 +16,8 @@ import { ServicesModule } from '../services/services.module';
     ]),
     forwardRef(() => ServicesModule),
   ],
-  controllers: [UsersController],
-  providers: [UsersService],
+  controllers: [UsersController, AccountController],
+  providers: [UsersService, AccountService],
   exports: [MongooseModule, UsersService]
 })
 export class UsersModule {}

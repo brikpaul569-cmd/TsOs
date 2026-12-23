@@ -6,7 +6,7 @@ import { Service as Trip } from '../services/schemas/service.schema';
 import { UpdateDriverDto } from './dto/update-driver.dto';
 import { ConfigService } from '@nestjs/config';
 import { UserRole } from '@trasteos/shared';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -28,7 +28,7 @@ export class UsersService {
 
   getPendingDrivers() {
     return this.userModel
-      .find({ role: UserRole.DRIVER, isApproved: false })
+      .find({ role: UserRole.DRIVER, isApproved: false, deletedAt: null })
       .select('-passwordHash')
       .sort({ createdAt: 1 })
       .lean()
@@ -42,7 +42,7 @@ export class UsersService {
   }
 
   async updateDriverProfile(userId: string, dto: UpdateDriverDto) {
-    const updated = await this.userModel.findByIdAndUpdate(userId, { $set: dto }, { new: true }).select('-passwordHash').lean();
+    const updated = await this.userModel.findOneAndUpdate({ _id: userId, deletedAt: null }, { $set: dto }, { new: true }).select('-passwordHash').lean();
     if (!updated) throw new NotFoundException('User not found');
     return updated;
   }
@@ -85,9 +85,37 @@ export class UsersService {
       docs.push({ filename, url, type: f.mimetype, uploadedAt: new Date(), verified: false });
     }
 
-    const updated = await this.userModel.findByIdAndUpdate(userId, { $push: { documents: { $each: docs } } }, { new: true }).select('-passwordHash').lean();
-    if (!updated) throw new NotFoundException('User not found');
+    const updated = await this.userModel.findOneAndUpdate({ _id: userId, deletedAt: null }, { $push: { documents: { $each: docs } } }, { new: true }).select('-passwordHash').lean();
+    if (!updated) {
+      // The account was deleted during the upload: nothing else would ever remove these.
+      await this.deleteFiles(userId, docs.map(({ url }) => url));
+      throw new NotFoundException('User not found');
+    }
     return updated;
+  }
+
+  /** The record goes after the files, so that a failure leaves what is needed to try again. */
+  async deleteDocuments(userId: string): Promise<void> {
+    const user = await this.userModel.findById(userId).select('documents').lean().exec();
+    if (!user?.documents?.length) return;
+    await this.deleteFiles(userId, user.documents.map(({ url }) => url));
+    await this.userModel.updateOne({ _id: userId }, { $set: { documents: [] } });
+  }
+
+  private async deleteFiles(userId: string, urls: string[]): Promise<void> {
+    for (const url of urls) {
+      if (url.startsWith('/uploads/')) {
+        await fs.promises.rm(path.join(process.cwd(), 'uploads', path.basename(url)), { force: true });
+        continue;
+      }
+      const { hostname, pathname } = new URL(url);
+      const [, bucket, region] = hostname.match(/^(.+)\.s3\.(.+)\.amazonaws\.com$/) ?? [];
+      const key = decodeURIComponent(pathname.slice(1));
+      if (!bucket || !key.startsWith(`drivers/${userId}/`)) {
+        throw new Error('A document is stored somewhere unexpected');
+      }
+      await new S3Client({ region }).send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    }
   }
 
   async getDriverHistory(userId: string, limit = 20) {

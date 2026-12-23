@@ -258,12 +258,18 @@ export class ServicesService implements OnModuleInit {
       elevatorDestination: createServiceDto.inventory.elevatorDestination,
       scheduledAt,
     });
-    return this.serviceModel.create({
+    const created = await this.serviceModel.create({
       ...createServiceDto,
       totalPrice: estimatedPrice,
       userId,
       status: scheduledAt ? ServiceStatus.SCHEDULED : ServiceStatus.CREATED,
     });
+    // Checked after saving: a deletion that started before did not see this trip.
+    if (await this.userModel.exists({ _id: userId, deletedAt: { $ne: null } })) {
+      await this.serviceModel.deleteOne({ _id: created._id });
+      throw new ForbiddenException('Tu cuenta ya no existe');
+    }
+    return created;
   }
 
   async quote(quoteServiceDto: QuoteServiceDto): Promise<QuoteResponse> {
@@ -594,6 +600,11 @@ export class ServicesService implements OnModuleInit {
       await this.returnToOpenList(id, driverId);
       throw new ConflictException('Ya reservaste otro trasteo a una hora cercana');
     }
+    // An account deleted or no longer approved since the first check gave back its bookings without this one.
+    await this.approvedVehicleType(driverId).catch(async (err) => {
+      await this.returnToOpenList(id, driverId);
+      throw err;
+    });
 
     this.servicesGateway.broadcastServiceUpdate(id, { serviceId: id, status: ServiceStatus.BOOKED, driverId });
     this.servicesGateway.broadcastDriverAssigned(id, {
@@ -1128,6 +1139,61 @@ export class ServicesService implements OnModuleInit {
     return user ? { name: user.name, phone: user.phone, rating: user.rating || undefined } : undefined;
   }
 
+  /** An accept in progress has no service yet, so looking for an active trip cannot see it. */
+  notReserved() {
+    return { $or: [{ reservedAt: null }, { reservedAt: { $lt: new Date(Date.now() - this.reservationMs) } }] };
+  }
+
+  /** Whether the other side of a trip depends on this user right now. */
+  async isOnTrip(userId: string): Promise<boolean> {
+    return !!(await this.serviceModel.exists({
+      $or: [{ userId }, { driverId: userId }],
+      status: { $in: ACTIVE_TRIP_STATUSES },
+    }));
+  }
+
+  /** Cancels what a client had pending and returns what a driver had booked. */
+  async leaveAllTrips(actor: Pick<AuthenticatedUser, 'userId' | 'role'>): Promise<void> {
+    const { userId } = actor;
+    const pending = await this.serviceModel
+      .find({ userId, status: { $in: CLIENT_CANCELLABLE_STATUSES } }).select('_id').lean();
+    for (const { _id } of pending) {
+      await this.cancelByClient(String(_id), actor as AuthenticatedUser);
+    }
+    await this.releaseAllBookings(userId);
+    if (await this.isOnTrip(userId)) {
+      throw new Error('a trip started meanwhile');
+    }
+  }
+
+  private async releaseAllBookings(driverId: string): Promise<void> {
+    const bookings = await this.serviceModel.find({ driverId, status: ServiceStatus.BOOKED }).select('_id').lean();
+    for (const { _id } of bookings) {
+      await this.releaseBooking(String(_id), driverId, false);
+    }
+  }
+
+  /** Leaves trips as history for the other side, without the homes of who requested them. */
+  async eraseTraces(userId: string): Promise<void> {
+    // About one kilometer: enough to know the area.
+    const blur = ([lng, lat]: number[]) => [Math.round(lng * 100) / 100, Math.round(lat * 100) / 100];
+    const trips = await this.serviceModel
+      .find({ userId }).select('originAddress destinationAddress origin destination').lean();
+    for (const trip of trips) {
+      await this.serviceModel.updateOne({ _id: trip._id }, {
+        $set: {
+          originAddress: areaOf(trip.originAddress),
+          destinationAddress: areaOf(trip.destinationAddress),
+          'origin.coordinates': blur(trip.origin.coordinates),
+          'destination.coordinates': blur(trip.destination.coordinates),
+        },
+        $unset: { notes: 1 },
+      });
+    }
+    await this.driverLocationModel.deleteOne({ driverId: new Types.ObjectId(userId) });
+    this.servicesGateway.disconnectUser(userId);
+  }
+
   async setDriverAvailability(userId: string, available: boolean) {
     const driver = await this.userModel.findById(userId).select('isApproved isActiveDriver').lean().exec();
     if (!driver) {
@@ -1142,13 +1208,9 @@ export class ServicesService implements OnModuleInit {
       }
     }
 
-    // An accept in progress has no service yet, so the check above cannot see it.
-    const notReserved = {
-      $or: [{ reservedAt: null }, { reservedAt: { $lt: new Date(Date.now() - this.reservationMs) } }],
-    };
     const updated = await this.userModel
       .findOneAndUpdate(
-        { _id: userId, ...(available ? notReserved : {}) },
+        { _id: userId, ...(available ? this.notReserved() : {}) },
         { $set: { available }, $unset: { reservedAt: 1 } },
         { new: true },
       )
@@ -1167,7 +1229,7 @@ export class ServicesService implements OnModuleInit {
     const updated = Types.ObjectId.isValid(driverId)
       ? await this.userModel
         .findOneAndUpdate(
-          { _id: driverId, role: UserRole.DRIVER },
+          { _id: driverId, role: UserRole.DRIVER, deletedAt: null },
           { $set: { isApproved: approved, isActiveDriver: approved, ...(approved ? {} : { available: false }) } },
           { new: true },
         )
@@ -1180,10 +1242,7 @@ export class ServicesService implements OnModuleInit {
     }
     if (!approved) {
       await this.syncDriverAvailability(driverId, false);
-      const bookings = await this.serviceModel.find({ driverId, status: ServiceStatus.BOOKED }).select('_id').lean();
-      for (const { _id } of bookings) {
-        await this.releaseBooking(String(_id), driverId, false);
-      }
+      await this.releaseAllBookings(driverId);
     }
     return updated;
   }

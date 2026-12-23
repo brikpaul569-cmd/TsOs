@@ -13,6 +13,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S7** (user, 2026-12-22): "si porfa" to: "Con anticipación (recomendado): el cliente reserva y los conductores ven los trasteos programados y los aceptan días antes." Assumptions: 2 hours to 60 days ahead; priced for the time of the move; approved drivers with a suitable vehicle see an open list without exact address, client or notes; a booking does not take the driver off the market; two bookings of one driver are at least 4 hours apart; the driver can start up to 3 hours before and can give the booking back; without a driver 45 minutes before, the normal search runs every 5 minutes until 30 minutes past the time.
 - **S8** (user, 2026-12-22): "puedes basarte en el flujo de uber masomenos ?", in answer to: payment method (cash, Nequi or Daviplata, chosen by the client, seen by the driver before accepting, receipt confirmed by the driver; paid directly between them), driver cancellation with a reason while the app looks for another driver, and mutual rating with stars and an optional comment. Assumptions: a no-show or a move that is not as described ends the trip; a vehicle or personal problem also takes the driver offline; rating can be skipped and is not editable.
 - **S9** (user, 2026-12-22): "si dale", in answer to: clean up the end of the trip (it said completed three times), make the plate stand out on the driver card, shorten the request summary with the price detail folded, and complete the profile. Photos, welcome screen and dark mode are left for later; account deletion is its own task.
+- **S10** (user, 2026-12-22): "si", in answer to: "Al eliminarla, borraría nombre, correo, teléfono y documentos, y conservaría los viajes sin esos datos para no dañar el historial de la otra persona. No se podría eliminar con un viaje en curso. ¿La construyo con esas reglas?" Assumptions: it asks for the password; pending requests are cancelled and booked moves return to the list; past trips keep only the area; stars stay but comments go; admins cannot delete themselves from the app.
 
 ## Tasks
 
@@ -27,8 +28,9 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T7 | S8 | inline | done, cdc135b: backend payment method, driver cancellation, rating |
 | T8 | S8 | inline | done, in the commit that adds this line: app payment choice, end of trip, driver cancellation, rating |
 | T9 | S9 | inline | done, in the commit that adds this line: end of trip, driver card, request summary, profile with rating, vehicle and help |
+| T10 | S10 | inline | done, in the commits that add this line: account deletion in the backend and the app |
 
-Later phases, each to be agreed before it starts: push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
+Later phases, each to be agreed before it starts: push notifications (needs Firebase); password recovery and legal pages.
 
 ## Log
 
@@ -58,3 +60,5 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Risk: none (`/auth/me` only gains fields and nothing used it yet; it answers 401 if the account no longer exists).
 - Review of 219d091..e4efda8 (risk, reliability): approved with no blockers and acknowledged. Its warnings were fixed test-first in the commit that adds this line: a profile that arrives late no longer replaces another account's data or a newer change. 85 Flutter tests pass.
 - Risk: none (local copy of the user's own profile).
+- T10 on `feat/account-deletion`: closing the account is one write; erasing follows and is retried every minute until it finishes. Tokens of a deleted account are rejected on every request, which adds one lookup per request. Backend tests written first and seen failing (5), then two more for races and a storage failure written with the code. GREEN: 37 unit, 88 e2e, 86 Flutter, tsc and analyzer clean. Deleting files from S3 is not tried against a real bucket: it needs the `s3:DeleteObject` permission. Database backups are not covered.
+- Risk: items 1 and 2 (deletes personal data for good; changes how sessions are checked).

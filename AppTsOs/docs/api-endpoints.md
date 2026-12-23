@@ -20,6 +20,7 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /auth/register-driver` | Público | Lo anterior más `vehicle` (`plate`, `brand`, `model`), `vehicleType`, `vehicleColor`, `cargoCapacity`. Queda pendiente de aprobación |
 | `POST /auth/login` | Público | Devuelve `accessToken` y `user` |
 | `GET /auth/me` | Sesión | Perfil actual, con los mismos campos que `user` al iniciar sesión, más `userId` |
+| `POST /account/delete` | Cliente o conductor | Elimina la cuenta propia con `password`. **No se puede deshacer.** 403 si la contraseña no es correcta, 409 con un trasteo en curso. Cancela lo que el cliente tenga pendiente y devuelve a la lista lo que el conductor reservó. Borra nombre, correo, teléfono, vehículo, documentos, ubicación, notas y comentarios. Los viajes quedan para la otra parte solo con la zona, y las estrellas siguen contando. Las sesiones abiertas dejan de servir. Si algo falla a mitad, se reintenta cada minuto |
 
 ## Servicios
 

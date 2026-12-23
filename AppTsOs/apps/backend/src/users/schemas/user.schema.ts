@@ -59,6 +59,14 @@ export class User extends Document {
   @Prop({ default: 0 })
   rating: number;
 
+  /** Closed for good: it cannot sign in or act. Its personal data may still be being erased. */
+  @Prop({ required: false, index: { sparse: true } })
+  deletedAt?: Date;
+
+  /** When its personal data was gone. */
+  @Prop({ required: false })
+  erasedAt?: Date;
+
   @Prop({ default: false })
   isApproved: boolean;
 

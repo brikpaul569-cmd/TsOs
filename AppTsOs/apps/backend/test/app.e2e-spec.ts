@@ -1086,6 +1086,183 @@ describe('Trasteos API (e2e)', () => {
     });
   });
 
+  describe('account deletion', () => {
+    const erase = (session: Session, password: unknown = PASSWORD) => call('POST', '/account/delete', session, { password });
+    const users = () => db.collection('users');
+    const userDoc = async (id: string) => (await users().find({}).toArray()).find((u) => String(u._id) === id)!;
+    const trips = () => db.models.Service;
+    const approvedDriver = async (email: string) => {
+      const driver = await register('driver', email);
+      await call('PATCH', `/drivers/${driver.id}/approval`, admin, { approved: true });
+      return driver;
+    };
+    const tripOf = async (owner: Session, changes: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+      const { body } = await call('POST', '/services', owner, serviceBody({
+        originAddress: 'Calle 45 # 13-20 Apto 301, Chapinero, Bogotá', destinationAddress: 'Carrera 7 # 120-30, Usaquén',
+        notes: 'Timbre dañado', ...extra,
+      }));
+      await trips().updateOne({ _id: body._id }, { $set: changes });
+      return body._id as string;
+    };
+
+    it('needs a session and the password, and is not for admins', async () => {
+      const user = await register('user', 'keeps@test.co');
+      expect((await call('POST', '/account/delete', undefined, { password: PASSWORD })).status).toBe(401);
+      expect((await erase(user, null)).status).toBe(400);
+      expect((await erase(user, { $ne: '' })).status).toBe(400);
+      // Not 401: the app would take it as an expired session.
+      expect((await erase(user, 'Otra-clave-1')).status).toBe(403);
+      expect((await erase(admin)).status).toBe(403);
+      expect((await call('GET', '/auth/me', user)).body.email).toBe('keeps@test.co');
+    });
+
+    it('erases a client, ends what was pending and keeps the history of the other side', async () => {
+      const user = await register('user', 'leaves@test.co');
+      const driver = await approvedDriver('stays@test.co');
+      const done = await tripOf(user, { status: 'COMPLETED', driverId: driver.id });
+      const booked = await tripOf(user, { status: 'BOOKED', driverId: driver.id, scheduledAt: new Date(Date.now() + 9e7) });
+      const created = await tripOf(user, {});
+      await call('POST', `/services/${done}/rating`, user, { stars: 4, comment: 'Soy Ana' });
+      await call('POST', `/services/${done}/rating`, driver, { stars: 5, comment: 'Vive en el 301' });
+      const own = await connect(user);
+      const dropped = new Promise((resolve) => own.once('disconnect', resolve));
+      const theirs = await connect(driver);
+      await theirs.emitWithAck('joinDriver', driver.id);
+      const told = new Promise<any>((resolve) => theirs.once('serviceUpdated', resolve));
+
+      expect((await erase(user)).status).toBe(200);
+
+      expect(await told).toMatchObject({ serviceId: booked, event: 'cancelledByClient' });
+      await dropped;
+      expect((await call('GET', '/auth/me', user)).status).toBe(401);
+      expect((await call('POST', '/services', user, serviceBody())).status).toBe(401);
+      expect((await call('POST', '/auth/login', undefined, { email: 'leaves@test.co', password: PASSWORD })).status).toBe(401);
+      const again = await connect(user);
+      await new Promise((resolve) => (again.connected ? again.once('disconnect', resolve) : resolve(null)));
+
+      const left = JSON.stringify([
+        await userDoc(user.id),
+        await trips().find({ userId: user.id }).lean(),
+        await db.collection('ratings').find({ serviceId: done }).toArray(),
+      ]);
+      for (const secret of ['leaves@test.co', '3001112233', '13-20', 'Apto 301', 'en el 301', '120-30', 'Timbre', 'Soy Ana', '-74.0817']) {
+        expect(left).not.toContain(secret);
+      }
+      for (const id of [booked, created]) expect((await trips().findById(id))!.status).toBe('CANCELLED');
+      const kept = (await call('GET', '/services', driver)).body.find((s: any) => s._id === done);
+      expect(kept).toMatchObject({
+        status: 'COMPLETED', originAddress: 'Calle 45, Chapinero, Bogotá', destinationAddress: 'Carrera 7, Usaquén',
+      });
+      expect((await call('GET', '/auth/me', driver)).body.rating).toBe(4);
+      // The email is free again.
+      await register('user', 'leaves@test.co');
+    });
+
+    it('waits for the trip in progress to end, for both sides', async () => {
+      const user = await register('user', 'busy@test.co');
+      const driver = await approvedDriver('busy-driver@test.co');
+      const id = await tripOf(user, { status: 'IN_TRANSIT', driverId: driver.id });
+      expect((await erase(user)).status).toBe(409);
+      expect((await erase(driver)).status).toBe(409);
+      expect((await call('GET', '/auth/me', driver)).body).toMatchObject({ email: 'busy-driver@test.co', isApproved: true });
+      await trips().updateOne({ _id: id }, { $set: { status: 'COMPLETED' } });
+      // Taking another trip at this very moment.
+      await users().updateOne({ email: 'busy-driver@test.co' }, { $set: { reservedAt: new Date() } });
+      expect((await erase(driver)).status).toBe(409);
+      await users().updateOne({ email: 'busy-driver@test.co' }, { $unset: { reservedAt: 1 } });
+      expect((await erase(driver)).status).toBe(200);
+      expect((await erase(user)).status).toBe(200);
+    });
+
+    it('erases a driver with their documents and position, and returns their bookings', async () => {
+      const fs = await import('fs');
+      const cwd = process.cwd();
+      const dir = fs.mkdtempSync(`${require('os').tmpdir()}/trasteos-`);
+      process.chdir(dir);
+      try {
+        const driver = await approvedDriver('gone-driver@test.co');
+        const form = new FormData();
+        form.append('files', new Blob(['x'], { type: 'application/pdf' }), 'cedula.pdf');
+        await fetch(`${baseUrl}/drivers/me/documents`, {
+          method: 'POST', headers: { Authorization: `Bearer ${driver.token}` }, body: form,
+        });
+        expect(fs.readdirSync(`${dir}/uploads`)).toHaveLength(1);
+        await goOnline(driver);
+        const booked = await tripOf(client, { status: 'BOOKED', driverId: driver.id, scheduledAt: new Date(Date.now() + 9e7) });
+
+        expect((await erase(driver)).status).toBe(200);
+
+        expect(fs.readdirSync(`${dir}/uploads`)).toHaveLength(0);
+        const doc = await userDoc(driver.id);
+        expect(JSON.stringify(doc)).not.toMatch(/gone-driver|cedula|ABC123|Chevrolet|3001112233/);
+        expect(doc).toMatchObject({ available: false, isApproved: false, isActiveDriver: false });
+        const places = await db.collection('driver_locations').find({}).toArray();
+        expect(places.some((p) => String(p.driverId) === driver.id)).toBe(false);
+        expect((await call('GET', `/services/${booked}`, client)).body).toMatchObject({ status: 'SCHEDULED', driver: null });
+        const pending = (await call('GET', '/drivers/pending', admin)).body;
+        expect(pending.some((d: any) => d._id === driver.id)).toBe(false);
+        expect((await call('PATCH', `/drivers/${driver.id}/approval`, admin, { approved: true })).status).toBe(404);
+        await call('POST', `/services/${booked}/cancel`, client);
+      } finally {
+        process.chdir(cwd);
+      }
+    });
+
+    it('undoes a trip requested or booked while the account was being deleted', async () => {
+      const { ServicesService } = await import('../src/services/services.service');
+      const services = app.get(ServicesService) as any;
+      const user = await register('user', 'race@test.co');
+      const driver = await approvedDriver('race-driver@test.co');
+
+      const quote = services.quote.bind(services);
+      const quoting = jest.spyOn(services, 'quote').mockImplementationOnce(async (dto: unknown) => {
+        expect((await erase(user)).status).toBe(200);
+        return quote(dto);
+      });
+      expect((await call('POST', '/services', user, serviceBody())).status).toBe(403);
+      expect(await trips().countDocuments({ userId: user.id })).toBe(0);
+      quoting.mockRestore();
+
+      const id = await tripOf(client, { status: 'SCHEDULED', scheduledAt: new Date(Date.now() + 9e7) });
+      const checking = jest.spyOn(services, 'approvedVehicleType').mockImplementationOnce(async () => {
+        expect((await erase(driver)).status).toBe(200);
+        return 'FURGON';
+      });
+      expect((await call('POST', `/services/${id}/book`, driver)).status).toBe(403);
+      checking.mockRestore();
+      expect((await call('GET', `/services/${id}`, client)).body).toMatchObject({ status: 'SCHEDULED', driver: null });
+      await call('POST', `/services/${id}/cancel`, client);
+    });
+
+    it('erases who they are even if a file cannot be deleted, and tries again', async () => {
+      const driver = await approvedDriver('stuck@test.co');
+      const { UsersService } = await import('../src/users/users.service');
+      const failing = jest.spyOn(app.get(UsersService), 'deleteDocuments').mockRejectedValueOnce(new Error('storage down'));
+      expect((await erase(driver)).status).toBe(200);
+      failing.mockRestore();
+      const doc = await userDoc(driver.id);
+      expect(JSON.stringify(doc)).not.toMatch(/stuck@|3001112233/);
+      expect(doc.erasedAt).toBeUndefined();
+      await users().updateOne({ _id: doc._id }, { $set: { deletedAt: new Date(Date.now() - 120_000) } });
+      const { AccountService } = await import('../src/users/account.service');
+      await app.get(AccountService).finishInterrupted();
+      expect((await userDoc(driver.id)).erasedAt).toBeInstanceOf(Date);
+    });
+
+    it('finishes later a deletion that was interrupted', async () => {
+      const user = await register('user', 'halfway@test.co');
+      const id = await tripOf(user, {});
+      await users().updateOne({ email: 'halfway@test.co' }, { $set: { deletedAt: new Date(Date.now() - 120_000) } });
+      // Closed from the first moment, also for signing in.
+      expect((await call('GET', '/auth/me', user)).status).toBe(401);
+      expect((await call('POST', '/auth/login', undefined, { email: 'halfway@test.co', password: PASSWORD })).status).toBe(401);
+      const { AccountService } = await import('../src/users/account.service');
+      await app.get(AccountService).finishInterrupted();
+      expect(JSON.stringify(await userDoc(user.id))).not.toContain('halfway');
+      expect((await trips().findById(id))!.status).toBe('CANCELLED');
+    });
+  });
+
   it('rate limits credential endpoints', async () => {
     const attempts = await Promise.all(
       Array.from({ length: 25 }, () => call('POST', '/auth/login', undefined, { email: 'x@test.co', password: PASSWORD })),
