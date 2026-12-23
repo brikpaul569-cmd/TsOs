@@ -17,6 +17,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S11** (user, 2026-12-22): "no podemos hacer esa prueba automatica desde aca desde mi maquina? y si es necesario crear la pantalla de admin y demas ?"
 - **S12** (user, 2026-12-22): "si", in answer to: "¿Construyo ahora el envío de documentos del conductor (licencia, tarjeta de propiedad y SOAT), para que puedas verlos antes de aprobarlo?"
 - **S13** (user, 2026-12-22): "Si dale vanos por esos puntos", in answer to the offer to build, without accounts or payments, the points 2 (location with the screen off, and resuming mid-trip), 5 (sending documents back with a reason), 6 (reporting a problem to the admin), 8 (changing the phone or the vehicle from the profile) and 9 (limit of trips left: 3 in 24 hours).
+- **S14** (user, 2026-12-23): "Por ahora es dejar lo más listo posible todo no puedo probar ahorita pero que las hace falta a nivel de flujo y diseño?" and then "Si porfavor", in answer to the offer to start with the points 1 (search again or schedule when no driver was found), 2 (distances, sound and vibration in the offer), 3 (arrival time), 4 (longer history with dates), 5 (earnings of today and the week), 8 (welcome screen), 10 (4 steps instead of 9) and 11 (driver home, filled by 5).
 
 ## Tasks
 
@@ -36,6 +37,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T12 | S12 | inline | done, in the commits that add this line: drivers send three documents as photos, admins see them |
 | T13 | S13 | inline | done on `feat/background-location` (2d87a7c): point 2 |
 | T14 | S13 | inline | done on `feat/trust-and-corrections` (e9e057d and the commit that adds this line): points 5, 6, 8 and 9 |
+| T15 | S14 | inline | done on `feat/flow-and-first-impression` (cf5ee8f server, next commit app) |
 
 Later phases, each to be agreed before it starts: push notifications (needs Firebase); password recovery and legal pages.
 
@@ -90,3 +92,8 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Risk: item 2 (who may drive) and item 3 (`PUT /drivers/me` accepts fewer fields).
 - Review: c7ee043..d8602f2 did not fit the reviewer budget, so nothing ran. The server part alone, 2d87a7c..e9e057d (risk, resilience, reliability), was approved with no blockers and acknowledged; the app part and T13 were not reviewed. Fixed test-first (3 seen failing) in the commit that adds this line: resolving a report and approving a driver only apply to what the admin saw, the old vehicle's documents are flagged in the same update as the change, and the limits have an index. Accepted: the admin sees at most the 100 oldest open reports.
 - Risk: item 2 (who may drive).
+- T15: a search that found nobody can start again or move to a later date within 24 hours at the same price (`POST /services/:id/retry`). Offers and open moves carry distances. The app estimates the arrival with a route every 4 minutes, and by distance without one. Offers ring and vibrate through a small Android channel.
+- Backend tests seen failing first (5), then GREEN: 43 unit, 111 e2e, 119 Flutter tests; analyzer and tsc clean; the full trip passes (4:02) and covers the welcome screen, searching again, the arrival time and the earnings. App tests were written with the code, not seen failing.
+- Assumptions: trips completed before this change count as earnings on their agreed or request date; earnings are the price of the trips, paid or not.
+- Not covered: the ringing on a real phone (it only compiles), and arrival times with real traffic.
+- Risk: none (new endpoint and optional fields).
