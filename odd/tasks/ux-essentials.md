@@ -70,3 +70,5 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - The full-trip test found two defects, now fixed: messages covered the button below them after requesting and after rating. Its screenshots showed a third, also fixed: a chosen address showed its end instead of its start (test seen failing first). GREEN: 40 unit, 93 e2e, 90 Flutter tests and the full trip; analyzer and tsc clean.
 - Not covered: drivers cannot send documents from the app, and admins only see the names of those stored.
 - Risk: none (`GET /drivers/approved` is new and only for admins; existing routes keep their behavior).
+- Review of acc11ff..e102f72 (risk, reliability): approved with no blockers and acknowledged. Fixed in the commit that adds this line: the full-trip test uses a free port, so it can never reach another server; it cleans up if Flutter is missing; admin cancellation has a cubit test.
+- Risk: none (test tooling only).

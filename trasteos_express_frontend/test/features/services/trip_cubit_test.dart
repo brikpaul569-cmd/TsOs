@@ -37,12 +37,12 @@ Trip tripWith(String status) => Trip.fromJson({
       'driver': {'name': 'Ana', 'phone': '300'},
     });
 
-UserEntity userWith(String id) => UserEntity(
+UserEntity userWith(String id, {UserRole role = UserRole.driver}) => UserEntity(
       id: id,
       name: 'n',
       email: 'e',
       phone: 'p',
-      role: UserRole.driver,
+      role: role,
       isApproved: true,
       isActiveDriver: true,
     );
@@ -301,5 +301,14 @@ void main() {
     }
     expect(path.last, ServiceStatus.completed);
     expect(path, hasLength(7));
+  });
+
+  test('an admin cancels by status, not as the client', () async {
+    when(() => getCachedUser()).thenAnswer((_) async => Right(userWith('a1', role: UserRole.admin)));
+    when(() => datasource.updateStatus('s1', ServiceStatus.cancelled)).thenAnswer((_) async {});
+    await cubit.load();
+    await cubit.cancel();
+    verify(() => datasource.updateStatus('s1', ServiceStatus.cancelled)).called(1);
+    verifyNever(() => datasource.cancel(any()));
   });
 }

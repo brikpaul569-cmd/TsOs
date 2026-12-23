@@ -4,15 +4,27 @@
  *
  * Usage, from AppTsOs: npm run test:app
  */
+const net = require('net');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
-const PORT = '3100';
 const backend = path.resolve(__dirname, '..');
 const app = path.resolve(backend, '../../../trasteos_express_frontend');
 
+/** A port nobody uses, so the test can never reach another server and its database. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer().once('error', reject);
+    probe.listen(0, () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(String(port)));
+    });
+  });
+}
+
 async function run() {
+  const PORT = await freePort();
   const mongo = await MongoMemoryServer.create();
   let server;
   try {
@@ -33,8 +45,8 @@ async function run() {
     server = spawn(process.execPath, ['dist/main'], { cwd: backend, env, stdio: ['ignore', 'ignore', 'inherit'] });
     for (let i = 0; ; i += 1) {
       const ready = await fetch(`http://127.0.0.1:${PORT}/health`).then((r) => r.ok, () => false);
-      if (ready) break;
       if (i === 60 || server.exitCode !== null) throw new Error('The server did not start');
+      if (ready) break;
       await new Promise((r) => setTimeout(r, 500));
     }
 
@@ -45,7 +57,10 @@ async function run() {
     const test = spawn('flutter', ['test', ...defines, 'test_app/full_trip_test.dart'], {
       cwd: app, stdio: 'inherit', shell: process.platform === 'win32',
     });
-    return await new Promise((resolve) => test.on('exit', (code) => resolve(code ?? 1)));
+    return await new Promise((resolve, reject) => {
+      test.on('error', reject);
+      test.on('exit', (code) => resolve(code ?? 1));
+    });
   } finally {
     server?.kill();
     await mongo.stop();

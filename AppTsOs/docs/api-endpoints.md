@@ -81,4 +81,4 @@ Desde `AppTsOs`:
 npm run test:app
 ```
 
-Usa las pantallas reales de la app y este servidor, con una base de datos temporal en el puerto 3100. No toca la base configurada en `.env`. Tarda unos tres minutos y necesita Flutter instalado.
+Usa las pantallas reales de la app y este servidor, con una base de datos temporal y un puerto libre. No toca la base configurada en `.env`. Tarda unos tres minutos y necesita Flutter instalado.
