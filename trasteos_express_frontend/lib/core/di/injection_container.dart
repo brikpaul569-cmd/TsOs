@@ -16,6 +16,8 @@ import '../../features/maps/presentation/cubit/map_cubit.dart';
 
 import '../../features/admin/data/admin_remote_datasource.dart';
 import '../../features/documents/documents_remote_datasource.dart';
+import '../../features/photos/photos_remote_datasource.dart';
+import '../../features/places/places_cubit.dart';
 import '../../features/reports/reports_remote_datasource.dart';
 import '../../features/services/data/services_remote_datasource.dart';
 import '../../features/services/presentation/cubit/trip_cubit.dart';
@@ -91,6 +93,9 @@ Future<void> initializeDependencies() async {
   sl.registerLazySingleton(() => AdminRemoteDatasource(apiClient: sl<ApiClient>()));
   sl.registerLazySingleton(() => DocumentsRemoteDatasource(apiClient: sl<ApiClient>()));
   sl.registerLazySingleton(() => ReportsRemoteDatasource(apiClient: sl<ApiClient>()));
+  sl.registerLazySingleton(() => PhotosRemoteDatasource(apiClient: sl<ApiClient>()));
+  sl.registerLazySingleton(() => PlacesRemoteDatasource(apiClient: sl<ApiClient>()));
+  sl.registerFactory(() => PlacesCubit(datasource: sl<PlacesRemoteDatasource>()));
   sl.registerLazySingleton(
     () => DriverLocationPublisher(datasource: sl<ServicesRemoteDatasource>()),
   );
@@ -99,6 +104,7 @@ Future<void> initializeDependencies() async {
       serviceId: serviceId,
       datasource: sl<ServicesRemoteDatasource>(),
       maps: sl<MapsRemoteDatasource>(),
+      photos: sl<PhotosRemoteDatasource>(),
       getCachedUser: sl<GetCachedUserUseCase>(),
       socketService: sl<SocketService>(),
     ),

@@ -281,7 +281,7 @@ void main() {
     await see(find.text('Tu cuenta está en revisión'));
     await shot('conductor-en-revision');
     await tap('Mis documentos');
-    for (var sent = 1; sent <= 3; sent++) {
+    for (var sent = 1; sent <= 4; sent++) {
       await tapOn(find.text('Enviar foto').first);
       await tap('Tomar foto');
       await see(find.textContaining('Enviado el').at(sent - 1));
@@ -383,8 +383,18 @@ void main() {
     await tap('Entendido');
     await see(find.text('Reportado'));
     await shot('cliente-reportado');
+    await driver.patch('/services/$trip/status', {'status': 'DRIVER_ARRIVED'});
+    await see(find.text('Conductor llegó'));
+    await tap('Fotos de la carga');
+    await tap('Agregar foto');
+    await tap('Tomar foto');
+    await see(find.text('Cliente'));
+    await see(find.byType(RawImage));
+    await shot('cliente-fotos');
+    await tapOn(find.byType(BackButton));
+    await see(find.text('Fotos de la carga (1)'));
+    await shot('cliente-conductor-llego');
     for (final (status, label) in [
-      ('DRIVER_ARRIVED', 'Conductor llegó'),
       ('LOADING', 'Cargando'),
       ('IN_TRANSIT', 'En tránsito'),
       ('UNLOADING', 'Descargando'),

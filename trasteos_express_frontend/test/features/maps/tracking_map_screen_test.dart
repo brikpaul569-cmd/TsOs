@@ -1,8 +1,11 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:dartz/dartz.dart' hide State;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:trasteos_express_frontend/core/di/injection_container.dart';
 import 'package:trasteos_express_frontend/core/enums/driver_cancel_reason.dart';
@@ -12,18 +15,24 @@ import 'package:trasteos_express_frontend/features/auth/domain/entities/user_ent
 import 'package:trasteos_express_frontend/features/auth/domain/usecases/get_cached_user_usecase.dart';
 import 'package:trasteos_express_frontend/features/maps/data/datasources/maps_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/maps/presentation/screens/tracking_map_screen.dart';
+import 'package:trasteos_express_frontend/features/photos/photos_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/reports/report.dart';
 import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/services/data/trip.dart';
 import '../../helpers/fake_maps.dart';
+import '../../helpers/fake_picker.dart';
 
 class MockDatasource extends Mock implements ServicesRemoteDatasource {}
 
 class MockMapsDatasource extends Mock implements MapsRemoteDatasource {}
 
+class MockPhotosDatasource extends Mock implements PhotosRemoteDatasource {}
+
 class MockGetCachedUser extends Mock implements GetCachedUserUseCase {}
 
 void main() {
+  setUpAll(() => registerFallbackValue(Uint8List(0)));
+
   final date = DateTime.now().add(const Duration(days: 10));
 
   Trip trip(String status, [Map<String, dynamic> extra = const {}]) => Trip.fromJson({
@@ -66,6 +75,7 @@ void main() {
     required String userId,
     Map<String, dynamic>? route,
     Map<String, dynamic> extra = const {},
+    PhotosRemoteDatasource? photos,
   }) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
@@ -82,6 +92,7 @@ void main() {
     final maps = MockMapsDatasource();
     when(() => maps.getDirections(any(), any(), any(), any())).thenAnswer((_) async => route);
     sl.registerSingleton<MapsRemoteDatasource>(maps);
+    if (photos != null) sl.registerSingleton<PhotosRemoteDatasource>(photos);
     final user = MockGetCachedUser();
     when(() => user()).thenAnswer((_) async => Right(UserEntity(
           id: userId,
@@ -150,6 +161,57 @@ void main() {
     // The price is no longer kept.
     await show(tester, 'NO_DRIVERS_AVAILABLE', userId: 'c1', extra: {...nobody, 'updatedAt': '2026-01-01T00:00:00Z'});
     expect(find.text('Buscar de nuevo'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('the client sees the face of the driver and adds photos of the cargo', (tester) async {
+    final png = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+    Map<String, dynamic> withPhotos(int count) => {
+          'driver': {'name': 'Luis Mora', 'phone': '300', 'photoAt': '2026-12-23T00:00:00.000Z'},
+          'photos': [
+            for (var i = 0; i < count; i++)
+              {'id': 'p$i', 'stage': 'BEFORE', 'byDriver': i == 0, 'takenAt': '2026-12-23T00:00:00.000Z'},
+          ],
+        };
+    final photos = MockPhotosDatasource();
+    when(() => photos.driver('s1')).thenAnswer((_) async => png);
+    when(() => photos.cargo('s1', any())).thenAnswer((_) async => png);
+    when(() => photos.add('s1', any())).thenAnswer((_) async {});
+    ImagePickerPlatform.instance = FakePicker(png);
+
+    await show(tester, 'LOADING', userId: 'c1', extra: withPhotos(1), photos: photos);
+    expect(find.bySemanticsLabel('Foto de Luis Mora'), findsOneWidget);
+    await tester.ensureVisible(find.text('Fotos de la carga (1)'));
+    await tester.pump();
+    await tester.tap(find.text('Fotos de la carga (1)'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Conductor').hitTestable(), findsOneWidget);
+    expect(find.text('Sin fotos'), findsOneWidget);
+
+    when(() => services.getById('s1')).thenAnswer((_) async => trip('LOADING', withPhotos(2)));
+    await tester.tap(find.text('Agregar foto'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Tomar foto'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    verify(() => photos.add('s1', png)).called(1);
+    expect(find.text('Cliente').hitTestable(), findsOneWidget);
+    // The one already on screen is not downloaded again.
+    verify(() => photos.cargo('s1', 'p0')).called(1);
+
+    when(() => photos.add('s1', any())).thenThrow(Exception('offline'));
+    await tester.tap(find.text('Agregar foto'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Tomar foto'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(find.byType(SnackBar), findsOneWidget);
     await close(tester);
   });
 

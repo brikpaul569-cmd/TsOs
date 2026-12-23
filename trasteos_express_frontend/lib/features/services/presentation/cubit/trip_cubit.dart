@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:geolocator/geolocator.dart' show Geolocator;
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -7,6 +8,8 @@ import '../../../../core/enums/service_status.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../auth/domain/usecases/get_cached_user_usecase.dart';
 import '../../../maps/data/datasources/maps_remote_datasource.dart';
+import '../../../photos/photos_remote_datasource.dart';
+import '../../../photos/trip_photo.dart';
 import '../../../reports/report.dart';
 import '../../../socket/data/socket_service.dart';
 import '../../data/services_remote_datasource.dart';
@@ -49,6 +52,14 @@ class TripState {
   /// Null once the driver heads somewhere else.
   DateTime? get arrivesAt => arrival != null && arrival!.leg == legOf(trip) ? arrival!.at : null;
 
+  /// Whether the signed-in user can add a photo of the cargo right now.
+  bool get canAddPhoto {
+    final stage = trip?.photoStage;
+    return stage != null &&
+        !isAdmin &&
+        trip!.photos.where((p) => p.stage == stage && p.byDriver == isDriver).length < TripPhoto.maxPerStage;
+  }
+
   /// [error] is not carried over: every change clears it unless it is set again.
   TripState copyWith({
     Trip? trip,
@@ -77,6 +88,7 @@ class TripCubit extends Cubit<TripState> {
 
   final ServicesRemoteDatasource datasource;
   final MapsRemoteDatasource maps;
+  final PhotosRemoteDatasource photos;
   (Leg, DateTime)? _lastEstimate;
   final GetCachedUserUseCase getCachedUser;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
@@ -90,6 +102,7 @@ class TripCubit extends Cubit<TripState> {
     required this.serviceId,
     required this.datasource,
     required this.maps,
+    required this.photos,
     required this.getCachedUser,
     required SocketService socketService,
   }) : super(const TripState()) {
@@ -164,6 +177,8 @@ class TripCubit extends Cubit<TripState> {
         reload: true,
       );
 
+  Future<bool> addPhoto(Uint8List photo) => _submit(() => photos.add(serviceId, photo), reload: true);
+
   Future<bool> report(ReportReason reason, String details) =>
       _submit(() => datasource.report(serviceId, reason, details), reload: true);
 
@@ -216,7 +231,7 @@ class TripCubit extends Cubit<TripState> {
     _events++;
     if (trip == null) return;
     // These change data that the event does not carry.
-    if (event['event'] == 'paymentReceived' || event['event'] == 'cancelledByDriver') {
+    if (const ['paymentReceived', 'cancelledByDriver', 'photoAdded'].contains(event['event'])) {
       load();
       return;
     }

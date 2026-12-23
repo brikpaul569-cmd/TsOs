@@ -2,6 +2,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../core/enums/driver_cancel_reason.dart';
 import '../../../core/enums/payment_method.dart';
 import '../../../core/enums/service_status.dart';
+import '../../photos/trip_photo.dart';
 
 /// A moving service as returned by the backend.
 class Trip {
@@ -40,6 +41,9 @@ class Trip {
   /// Whether the signed-in user reported a problem nobody has resolved yet.
   final bool reported;
 
+  /// Of the cargo. Only present in the detail response.
+  final List<TripPhoto> photos;
+
   /// Only when the driver ended the trip.
   final DriverCancelReason? cancelReason;
 
@@ -64,6 +68,7 @@ class Trip {
     this.isPaid = false,
     this.myRating,
     this.reported = false,
+    this.photos = const [],
     this.cancelReason,
   });
 
@@ -88,6 +93,7 @@ class Trip {
         isPaid: json['paidAt'] != null,
         myRating: (json['myRating'] as num?)?.toInt(),
         reported: json['reported'] == true,
+        photos: TripPhoto.listFrom(json['photos']),
         cancelReason: DriverCancelReason.fromString(json['cancelReason']),
       );
 
@@ -101,6 +107,17 @@ class Trip {
       (status == ServiceStatus.noDriversAvailable || status == ServiceStatus.canceledByTimeout) &&
       updatedAt != null &&
       DateTime.now().difference(updatedAt!) < const Duration(hours: 24);
+
+  /// What a photo taken now would show, or null when it is not the time for one. Mirrors the backend.
+  PhotoStage? get photoStage => switch (status) {
+        ServiceStatus.driverArrived || ServiceStatus.loading => PhotoStage.before,
+        ServiceStatus.unloading => PhotoStage.after,
+        // The event that tells it was completed does not say when.
+        ServiceStatus.completed
+            when DateTime.now().difference(completedAt ?? updatedAt ?? DateTime(0)) < const Duration(hours: 24) =>
+          PhotoStage.after,
+        _ => null,
+      };
 
   Trip copyWith({ServiceStatus? status, String? driverId, Map<String, dynamic>? driver}) => Trip(
         id: id,
@@ -123,6 +140,7 @@ class Trip {
         isPaid: isPaid,
         myRating: myRating,
         reported: reported,
+        photos: photos,
         cancelReason: cancelReason,
       );
 }

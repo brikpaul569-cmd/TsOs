@@ -9,6 +9,7 @@ import 'package:trasteos_express_frontend/core/enums/user_role.dart';
 import 'package:trasteos_express_frontend/features/auth/domain/entities/user_entity.dart';
 import 'package:trasteos_express_frontend/features/auth/domain/usecases/get_cached_user_usecase.dart';
 import 'package:trasteos_express_frontend/features/maps/data/datasources/maps_remote_datasource.dart';
+import 'package:trasteos_express_frontend/features/photos/photos_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/services/data/trip.dart';
 import 'package:trasteos_express_frontend/features/services/presentation/cubit/trip_cubit.dart';
@@ -38,6 +39,8 @@ Trip tripWith(String status) => Trip.fromJson({
       'driver': {'name': 'Ana', 'phone': '300'},
     });
 
+class MockPhotosDatasource extends Mock implements PhotosRemoteDatasource {}
+
 class MockMapsDatasource extends Mock implements MapsRemoteDatasource {}
 
 UserEntity userWith(String id, {UserRole role = UserRole.driver}) => UserEntity(
@@ -54,6 +57,7 @@ void main() {
   late MockDatasource datasource;
   late MockGetCachedUser getCachedUser;
   late MockMapsDatasource maps;
+  late MockPhotosDatasource photos;
   late StreamController<Map<String, dynamic>> events;
   late StreamController<Map<String, dynamic>> locations;
   late StreamController<bool> connection;
@@ -65,6 +69,7 @@ void main() {
     datasource = MockDatasource();
     getCachedUser = MockGetCachedUser();
     maps = MockMapsDatasource();
+    photos = MockPhotosDatasource();
     final socket = MockSocketService();
     events = StreamController.broadcast(sync: true);
     locations = StreamController.broadcast(sync: true);
@@ -78,6 +83,7 @@ void main() {
       serviceId: 's1',
       datasource: datasource,
       maps: maps,
+      photos: photos,
       getCachedUser: getCachedUser,
       socketService: socket,
     );
@@ -113,6 +119,38 @@ void main() {
     });
     expect(cubit.state.trip!.status, ServiceStatus.inTransit);
     expect(cubit.state.driverLocation, isNull);
+  });
+
+  test('photos can be added at each end of the trip, up to six per side', () async {
+    TripState at(String status, {int mine = 0, int theirs = 0, bool isDriver = true, String? completedAt}) => TripState(
+          isDriver: isDriver,
+          trip: Trip.fromJson({
+            '_id': 's1',
+            'status': status,
+            'origin': {'coordinates': [-74, 4]},
+            'destination': {'coordinates': [-74, 4]},
+            'completedAt': completedAt,
+            'photos': [
+              for (var i = 0; i < mine + theirs; i++)
+                {'id': '$i', 'stage': 'BEFORE', 'byDriver': (i < mine) == isDriver},
+            ],
+          }),
+        );
+    expect(at('DRIVER_ACCEPTED').canAddPhoto, isFalse);
+    expect(at('LOADING', mine: 5, theirs: 6).canAddPhoto, isTrue);
+    expect(at('LOADING', mine: 6).canAddPhoto, isFalse);
+    expect(at('IN_TRANSIT').canAddPhoto, isFalse);
+    expect(at('UNLOADING', mine: 6).canAddPhoto, isTrue);
+    expect(at('COMPLETED', completedAt: DateTime.now().toIso8601String(), isDriver: false).canAddPhoto, isTrue);
+    expect(at('COMPLETED', completedAt: '2026-01-01T00:00:00Z').canAddPhoto, isFalse);
+  });
+
+  test('shows a photo the other side just added', () async {
+    await cubit.load();
+    clearInteractions(datasource);
+    events.add({'serviceId': 's1', 'status': 'IN_TRANSIT', 'event': 'photoAdded'});
+    await pumpEventQueue();
+    verify(() => datasource.getById('s1')).called(1);
   });
 
   group('arrival time', () {

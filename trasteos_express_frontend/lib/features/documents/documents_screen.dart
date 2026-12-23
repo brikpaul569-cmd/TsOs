@@ -10,6 +10,7 @@ import '../../core/utils/schedule_label.dart';
 import '../../core/widgets/app_badge.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
+import '../photos/photo_source_sheet.dart';
 import 'documents_remote_datasource.dart';
 import 'driver_document.dart';
 
@@ -58,43 +59,21 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   }
 
   Future<void> _send(DocumentKind kind) async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-              child: Text(
-                '${kind.label}: que se vea completo, con buena luz y sin reflejos.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Tomar foto'),
-              onTap: () => Navigator.of(context).pop(ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Elegir de la galería'),
-              onTap: () => Navigator.of(context).pop(ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
-    );
+    final source = await showPhotoSourceSheet(context, kind.hint);
     if (source == null || !mounted) return;
 
     await _storage.write(key: AppConstants.pendingDocumentKey, value: kind.value);
     // Large enough to read the small print, small enough for a slow connection.
     await _sendPhoto(
       kind,
-      () => ImagePicker()
-          .pickImage(source: source, maxWidth: 2000, maxHeight: 2000, imageQuality: 85, requestFullMetadata: false),
+      () => ImagePicker().pickImage(
+        source: source,
+        maxWidth: 2000,
+        maxHeight: 2000,
+        imageQuality: 85,
+        preferredCameraDevice: kind == DocumentKind.photo ? CameraDevice.front : CameraDevice.rear,
+        requestFullMetadata: false,
+      ),
     );
   }
 
@@ -110,7 +89,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         if (mounted) setState(() => _sent = sent);
       }
     } on PlatformException {
-      problem = 'No pudimos abrir la cámara o la galería. Revisa los permisos de la app.';
+      problem = cameraProblem;
     } catch (e) {
       problem = apiErrorMessage(e);
     }
@@ -158,7 +137,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
             ? 'Necesitamos que envíes otra vez ${again == 1 ? 'un documento' : '$again documentos'}.'
             : missing == 0
             ? 'Ya los enviaste todos. Si alguno vence, cambia la foto aquí.'
-            : 'Envía una foto de cada uno. Solo los verá quien aprueba a los conductores.',
+            : 'Envía una foto de cada uno. Los documentos solo los ve quien aprueba a los conductores; tu foto, también tus clientes.',
         style: Theme.of(context).textTheme.bodyMedium,
       ),
       const SizedBox(height: AppSpacing.md),

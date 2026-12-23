@@ -17,6 +17,9 @@ import '../../../../core/utils/distance_label.dart';
 import '../../../../core/utils/pick_move_time.dart';
 import '../../../../core/utils/schedule_label.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
+import '../../../photos/driver_avatar.dart';
+import '../../../photos/trip_photo.dart';
+import '../../../photos/trip_photos_screen.dart';
 import '../../../reports/report_sheet.dart';
 import '../../../services/data/trip.dart';
 import '../../../services/presentation/cubit/trip_cubit.dart';
@@ -61,6 +64,8 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
               _driverLeft = !previous.isDriver && before.driverId != null && now.driverId == null;
               _justClosed = _isClosed(now, current.isDriver) && !_isClosed(before, previous.isDriver);
             }
+            // Another screen above, such as the photos, shows its own errors.
+            if (!(ModalRoute.of(context)?.isCurrent ?? true)) return _driverLeft || _justClosed;
             return current.error != null || _driverLeft || _justClosed;
           },
           listener: (context, state) {
@@ -130,6 +135,9 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                     scheduledAt: trip.status.isUpcoming ? trip.scheduledAt : null,
                     contact: _contactOf(trip, isDriver: state.isDriver),
                     nextStop: state.isDriver && _driverIsCommitted(trip.status) ? _NextStop(trip: trip) : null,
+                    photos: trip.photos.isNotEmpty || state.canAddPhoto
+                        ? _PhotosTile(state: state, onTap: () => _openPhotos(context))
+                        : null,
                     details: state.isDriver ? _CargoDetails(trip: trip) : null,
                     action: state.isDriver && trip.status.nextForDriver != null
                         ? _PanelAction(
@@ -248,6 +256,13 @@ Future<void> _askRating(BuildContext context) async {
   await cubit.rate(stars: draft.stars, tags: draft.tags, comment: draft.comment);
 }
 
+void _openPhotos(BuildContext context) {
+  final cubit = context.read<TripCubit>();
+  Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => BlocProvider.value(value: cubit, child: const TripPhotosScreen()),
+  ));
+}
+
 Future<void> _report(BuildContext context) async {
   final cubit = context.read<TripCubit>();
   final draft = await showReportSheet(
@@ -292,6 +307,11 @@ Widget? _contactOf(Trip trip, {required bool isDriver}) {
   final vehicle = driver['vehicle'] as Map?;
   return _ContactRow(
     name: driver['name']?.toString() ?? 'Conductor asignado',
+    avatar: DriverAvatar(
+      serviceId: trip.id,
+      name: driver['name']?.toString() ?? '',
+      photoAt: driver['photoAt']?.toString(),
+    ),
     rating: driver['rating'] as num?,
     plate: (vehicle?['plate'] ?? driver['vehiclePlate'])?.toString(),
     vehicle: [vehicle?['brand'] ?? driver['vehicleBrand'], vehicle?['model']].nonNulls.join(' '),
@@ -598,6 +618,7 @@ class _StatusPanel extends StatelessWidget {
   final Widget? contact;
   final Widget? nextStop;
   final Widget? payment;
+  final Widget? photos;
 
   /// Only shown when expanded.
   final Widget? details;
@@ -614,6 +635,7 @@ class _StatusPanel extends StatelessWidget {
     this.contact,
     this.nextStop,
     this.payment,
+    this.photos,
     this.details,
     this.action,
     required this.expanded,
@@ -733,6 +755,7 @@ class _StatusPanel extends StatelessWidget {
                   if (payment != null) payment!,
                   if (contact != null) contact!.animate().fadeIn(duration: 300.ms),
                   if (nextStop != null) nextStop!,
+                  if (photos != null) photos!,
                   if (expanded && details != null) details!,
                   AnimatedSize(
                     duration: 350.ms,
@@ -783,6 +806,33 @@ class _StatusIcon extends StatelessWidget {
         ServiceStatus.scheduled => (Icons.event_outlined, AppColors.info),
         ServiceStatus.booked => (Icons.event_available_outlined, null),
       };
+}
+
+class _PhotosTile extends StatelessWidget {
+  final TripState state;
+  final VoidCallback onTap;
+  const _PhotosTile({required this.state, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final count = state.trip!.photos.length;
+    final stage = state.canAddPhoto ? state.trip!.photoStage : null;
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+      color: AppColors.background,
+      child: ListTile(
+        onTap: onTap,
+        leading: const Icon(Icons.photo_camera_outlined),
+        title: Text(count == 0 ? 'Fotos de la carga' : 'Fotos de la carga ($count)'),
+        subtitle: switch (stage) {
+          PhotoStage.before => const Text('Tómalas antes de cargar, por si algo llega dañado'),
+          PhotoStage.after => const Text('Toma cómo llegaron las cosas'),
+          null => null,
+        },
+        trailing: const Icon(Icons.chevron_right),
+      ),
+    );
+  }
 }
 
 /// How much changes hands at the end, and how.
@@ -945,6 +995,7 @@ class _NextStop extends StatelessWidget {
 /// Name and phone of the other side of the trip, with a button to call.
 class _ContactRow extends StatelessWidget {
   final String name;
+  final Widget? avatar;
   final num? rating;
   final String? plate;
   final String vehicle;
@@ -955,6 +1006,7 @@ class _ContactRow extends StatelessWidget {
     required this.name,
     required this.phone,
     required this.callTooltip,
+    this.avatar,
     this.rating,
     this.plate,
     this.vehicle = '',
@@ -972,7 +1024,7 @@ class _ContactRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          AppBadge.initial(name),
+          avatar ?? AppBadge.initial(name),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(

@@ -50,7 +50,7 @@ class _DocumentViewerState extends State<DocumentViewer> {
               Text('¿Qué le pasa a la foto?', style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: AppSpacing.xs),
               const Text('El conductor verá el motivo. Pedirle otra foto no lo suspende.'),
-              for (final problem in DocumentProblem.forAdmin)
+              for (final problem in DocumentProblem.forAdmin(widget.kind))
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(problem.label),

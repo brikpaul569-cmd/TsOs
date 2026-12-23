@@ -28,6 +28,11 @@ const _clientHelp = [
     'Sí, sin costo, hasta que empiecen a cargar tus cosas. Después, háblalo con tu conductor.',
   ),
   (
+    '¿Y si algo llega dañado?',
+    'Antes de cargar y al entregar, tú y tu conductor pueden tomar fotos desde el trasteo. '
+        'Si algo llegó mal, toma una foto en las 24 horas siguientes y toca «Reportar».',
+  ),
+  (
     '¿Y si mi conductor no puede ir?',
     'Buscamos otro sin que tengas que pedirlo de nuevo. Si falta tiempo para la fecha, '
         'otros conductores podrán reservarlo.',
@@ -176,7 +181,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     ListTile(
                       leading: const Icon(Icons.description_outlined),
                       title: const Text('Mis documentos'),
-                      subtitle: const Text('Licencia, tarjeta de propiedad y SOAT'),
+                      subtitle: const Text('Licencia, tarjeta de propiedad, SOAT y tu foto'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => context.push('/documents'),
                     ),

@@ -56,11 +56,11 @@ void main() {
     await show(tester);
     expect(find.text('ABC123 · Chevrolet · NHR · Camioneta'), findsOneWidget);
     expect(find.text('Enviado el 22 dic 2026'), findsNWidgets(2));
-    expect(find.text('No lo ha enviado'), findsOneWidget);
+    expect(find.text('No lo ha enviado'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
 
     await tap(tester, 'Aprobar');
-    expect(find.textContaining('Todavía no ha enviado: Tarjeta de propiedad.'), findsOneWidget);
+    expect(find.textContaining('Todavía no ha enviado: Tarjeta de propiedad, Foto del conductor.'), findsOneWidget);
     await tap(tester, 'Ahora no');
     verifyNever(() => datasource.setApproval(any(), any(), seenPlate: any(named: 'seenPlate')));
 
@@ -78,7 +78,7 @@ void main() {
     when(() => datasource.setApproval('d1', false, seenPlate: 'ABC123')).thenAnswer((_) async => throw Exception('offline'));
     await show(tester);
     await tap(tester, 'Aprobados');
-    expect(find.text('No lo ha enviado'), findsNWidgets(3));
+    expect(find.text('No lo ha enviado'), findsNWidgets(4));
     await tap(tester, 'Suspender');
     await tap(tester, 'Sí, suspender');
     verify(() => datasource.setApproval('d1', false, seenPlate: 'ABC123')).called(1);

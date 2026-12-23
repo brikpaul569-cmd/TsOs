@@ -18,6 +18,7 @@ import '../../../maps/presentation/widgets/home_map_widget.dart';
 import '../../../maps/presentation/widgets/search_bar_widget.dart';
 import '../../../auth/domain/entities/user_entity.dart';
 import '../../../location/driver_location_publisher.dart';
+import '../../../places/places_cubit.dart';
 import '../../../services/data/trip.dart';
 import '../../../services/presentation/widgets/trips_section.dart';
 import '../widgets/earnings_card.dart';
@@ -91,8 +92,11 @@ class HomeScreen extends StatelessWidget {
                 home: switch (user.role) {
                   UserRole.admin => const AdminHome(),
                   UserRole.driver => _DriverHomeScaffold(user: user),
-                  UserRole.user => BlocProvider(
-                      create: (_) => sl<MapCubit>(),
+                  UserRole.user => MultiBlocProvider(
+                      providers: [
+                        BlocProvider(create: (_) => sl<MapCubit>()),
+                        BlocProvider(create: (_) => sl<PlacesCubit>()..load()),
+                      ],
                       child: _ClientHomeScaffold(user: user),
                     ),
                 },
@@ -188,7 +192,7 @@ class _ClientHomeScaffold extends StatelessWidget {
                 if (MediaQuery.viewInsetsOf(context).bottom == 0)
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 170),
-                    child: const SingleChildScrollView(child: TripsSection()),
+                    child: SingleChildScrollView(child: TripsSection(onLoaded: context.read<PlacesCubit>().useTrips)),
                   ),
                 _ClientFloatingCard(user: user),
               ],
@@ -368,7 +372,7 @@ class _DriverContentState extends State<_DriverContent> {
                 const SizedBox(height: AppSpacing.xs),
                 Text(user.documentsToResend > 0
                     ? 'Debes enviar otra vez algún documento. Mira cuál y por qué en Mis documentos.'
-                    : 'Envía una foto de tu licencia, tu tarjeta de propiedad y tu SOAT. '
+                    : 'Envía una foto de tu licencia, tu tarjeta de propiedad, tu SOAT y tu cara. '
                         'Cuando te aprobemos podrás recibir viajes.'),
                 const SizedBox(height: AppSpacing.md),
                 AppButton(

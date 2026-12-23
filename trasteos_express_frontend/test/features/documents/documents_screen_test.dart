@@ -40,7 +40,7 @@ void main() {
   });
 
   Future<void> show(WidgetTester tester, Widget screen) async {
-    tester.view.physicalSize = const Size(320, 640);
+    tester.view.physicalSize = const Size(320, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: screen));
@@ -59,7 +59,7 @@ void main() {
         .thenAnswer((_) async => {DocumentKind.license: _date, DocumentKind.ownershipCard: _date});
     await show(tester, const DocumentsScreen());
     expect(find.text('Enviado el 22 dic 2026'), findsOneWidget);
-    expect(find.text('Falta enviarlo'), findsNWidgets(2));
+    expect(find.text('Falta enviarlo'), findsNWidgets(3));
     expect(tester.takeException(), isNull);
 
     await tap(tester, find.text('Enviar foto').first);
@@ -76,7 +76,7 @@ void main() {
     await tap(tester, find.text('Elegir de la galería'));
     expect(picker.sources, [ImageSource.gallery]);
     verifyNever(() => datasource.send(any(), any()));
-    expect(find.text('Enviar foto'), findsNWidgets(2));
+    expect(find.text('Enviar foto'), findsNWidgets(3));
   });
 
   testWidgets('explains a missing permission and a failed upload, and can go on', (tester) async {
@@ -86,7 +86,7 @@ void main() {
     await tap(tester, find.text('Enviar foto').first);
     await tap(tester, find.text('Tomar foto'));
     expect(find.text('Sin conexión con el servidor. Verifica tu red.'), findsOneWidget);
-    expect(find.text('Falta enviarlo'), findsNWidgets(2));
+    expect(find.text('Falta enviarlo'), findsNWidgets(3));
     ScaffoldMessenger.of(tester.element(find.byType(ListView))).clearSnackBars();
     await tester.pumpAndSettle();
 
@@ -160,7 +160,7 @@ void main() {
     await tap(tester, find.text('Abrir'));
     await tap(tester, find.text('Pedir otra foto'));
     expect(find.text('Es del vehículo anterior'), findsNothing);
-    await tap(tester, find.text('No se lee bien'));
+    await tap(tester, find.text('No se ve bien'));
     expect(find.text('Ya cambió'), findsOneWidget);
     expect(changed, isNull);
 
@@ -168,7 +168,7 @@ void main() {
     ScaffoldMessenger.of(tester.element(find.byType(DocumentViewer))).clearSnackBars();
     await tester.pumpAndSettle();
     await tap(tester, find.text('Pedir otra foto'));
-    await tap(tester, find.text('No se lee bien'));
+    await tap(tester, find.text('No se ve bien'));
     expect(changed, isTrue);
     expect(find.text('Le pediste otra foto a Luis Mora'), findsOneWidget);
   });

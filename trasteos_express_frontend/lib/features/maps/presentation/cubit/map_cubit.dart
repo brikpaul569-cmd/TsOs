@@ -120,51 +120,56 @@ class MapCubit extends Cubit<MapState> {
     if (isClosed) return true;
     final found = details != null && details['location'] != null;
     if (details != null && details['location'] != null) {
-      final latLng = LatLng(
-        (details['location']['lat'] as num).toDouble(),
-        (details['location']['lng'] as num).toDouble(),
-      );
-
-      final newMarkers = Set<Marker>.from(state.markers);
-      newMarkers.removeWhere(
-        (m) => m.markerId.value == (isOrigin ? 'origin' : 'destination'),
-      );
-      newMarkers.add(
-        Marker(
-          markerId: MarkerId(isOrigin ? 'origin' : 'destination'),
-          position: latLng,
-          infoWindow: InfoWindow(title: isOrigin ? 'Recogida' : 'Entrega'),
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-            isOrigin ? BitmapDescriptor.hueAzure : BitmapDescriptor.hueRed,
-          ),
+      await selectPlace(
+        LatLng(
+          (details['location']['lat'] as num).toDouble(),
+          (details['location']['lng'] as num).toDouble(),
         ),
+        suggestion['description'] as String? ?? suggestion['mainText'] as String? ?? '',
+        isOrigin: isOrigin,
       );
-
-      final nextOrigin = isOrigin ? latLng : state.origin;
-      final nextDestination = !isOrigin ? latLng : state.destination;
-      final description = suggestion['description'] as String? ?? suggestion['mainText'] as String? ?? '';
-      final nextOriginAddress = isOrigin ? description : state.originAddress;
-      final nextDestinationAddress = !isOrigin ? description : state.destinationAddress;
-
-      emit(
-        state.copyWith(
-          origin: nextOrigin,
-          destination: nextDestination,
-          originAddress: nextOriginAddress,
-          destinationAddress: nextDestinationAddress,
-          markers: newMarkers,
-        ),
-      );
-
-      if (nextOrigin != null && nextDestination != null) {
-        await _getRoute(nextOrigin, nextDestination);
-      } else {
-        _fitCameraToContent();
-      }
     }
 
     if (!isClosed) emit(state.copyWith(isLoading: false));
     return found;
+  }
+
+  Future<void> selectPlace(LatLng latLng, String description, {required bool isOrigin}) async {
+    final newMarkers = Set<Marker>.from(state.markers);
+    newMarkers.removeWhere(
+      (m) => m.markerId.value == (isOrigin ? 'origin' : 'destination'),
+    );
+    newMarkers.add(
+      Marker(
+        markerId: MarkerId(isOrigin ? 'origin' : 'destination'),
+        position: latLng,
+        infoWindow: InfoWindow(title: isOrigin ? 'Recogida' : 'Entrega'),
+        icon: BitmapDescriptor.defaultMarkerWithHue(
+          isOrigin ? BitmapDescriptor.hueAzure : BitmapDescriptor.hueRed,
+        ),
+      ),
+    );
+
+    final nextOrigin = isOrigin ? latLng : state.origin;
+    final nextDestination = !isOrigin ? latLng : state.destination;
+    final nextOriginAddress = isOrigin ? description : state.originAddress;
+    final nextDestinationAddress = !isOrigin ? description : state.destinationAddress;
+
+    emit(
+      state.copyWith(
+        origin: nextOrigin,
+        destination: nextDestination,
+        originAddress: nextOriginAddress,
+        destinationAddress: nextDestinationAddress,
+        markers: newMarkers,
+      ),
+    );
+
+    if (nextOrigin != null && nextDestination != null) {
+      await _getRoute(nextOrigin, nextDestination);
+    } else {
+      _fitCameraToContent();
+    }
   }
 
   Future<void> _getRoute(LatLng origin, LatLng destination) async {

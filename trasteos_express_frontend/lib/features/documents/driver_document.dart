@@ -2,19 +2,25 @@
 enum DocumentKind {
   license('LICENSE', 'Licencia de conducción'),
   ownershipCard('OWNERSHIP_CARD', 'Tarjeta de propiedad'),
-  soat('SOAT', 'SOAT');
+  soat('SOAT', 'SOAT'),
+  photo('PHOTO', 'Foto del conductor');
 
   const DocumentKind(this.value, this.label);
 
   final String value;
   final String label;
+
+  /// How to take a useful photo of it.
+  String get hint => this == photo
+      ? 'Tu cara de frente, sin gorra ni gafas oscuras. La verán tus clientes para reconocerte.'
+      : '$label: que se vea completo, con buena luz y sin reflejos.';
 }
 
 /// Why a photo has to be sent again. Names match the backend.
 enum DocumentProblem {
-  blurry('BLURRY', 'No se lee bien', 'No se lee bien. Toma otra con buena luz y sin reflejos.'),
+  blurry('BLURRY', 'No se ve bien', 'No se ve bien. Toma otra con buena luz y sin reflejos.'),
   expired('EXPIRED', 'Está vencido', 'Está vencido. Envía el vigente.'),
-  wrongDocument('WRONG_DOCUMENT', 'No es este documento', 'La foto no es de este documento.'),
+  wrongDocument('WRONG_DOCUMENT', 'No es lo que se pide', 'La foto no muestra lo que se pide.'),
   dataMismatch('DATA_MISMATCH', 'Los datos no coinciden', 'Los datos no coinciden con tu cuenta o tu vehículo.'),
   otherVehicle('OTHER_VEHICLE', 'Es del vehículo anterior', 'Es de tu vehículo anterior. Envía el del nuevo.');
 
@@ -25,7 +31,8 @@ enum DocumentProblem {
   final String driverExplanation;
 
   /// What an admin can tell from the photo. The server finds out about the rest.
-  static const forAdmin = [blurry, expired, wrongDocument, dataMismatch];
+  static List<DocumentProblem> forAdmin(DocumentKind kind) =>
+      kind == DocumentKind.photo ? const [blurry, wrongDocument] : const [blurry, expired, wrongDocument, dataMismatch];
 
   static DocumentProblem? fromString(Object? value) =>
       values.where((problem) => problem.value == value).firstOrNull;

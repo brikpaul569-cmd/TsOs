@@ -21,6 +21,8 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /auth/login` | Público | Devuelve `accessToken` y `user` |
 | `GET /auth/me` | Sesión | Perfil actual, con los mismos campos que `user` al iniciar sesión, más `userId` |
 | `PATCH /account` | Autenticado | Cambia el teléfono propio (`phone`) |
+| `GET /account/places` | Sesión | Direcciones guardadas: `address`, `latitude`, `longitude` |
+| `PUT /account/places` | Sesión | Las reemplaza por `places` (máximo 10) |
 | `POST /account/delete` | Cliente o conductor | Elimina la cuenta propia con `password`. **No se puede deshacer.** 403 si la contraseña no es correcta, 409 con un trasteo en curso. Cancela lo que el cliente tenga pendiente y devuelve a la lista lo que el conductor reservó. Borra nombre, correo, teléfono, vehículo, documentos, ubicación, notas y comentarios. Los viajes quedan para la otra parte solo con la zona, y las estrellas siguen contando. Las sesiones abiertas dejan de servir. Si algo falla a mitad, se reintenta cada minuto |
 
 ## Servicios
@@ -63,7 +65,7 @@ Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOA
 | `PUT /drivers/me/vehicle` | Conductor | Cambia `plate`, `brand`, `model`, `vehicleType` y `cargoCapacity` (opcional). La cuenta vuelve a revisión, se liberan sus reservas y debe reenviar tarjeta de propiedad y SOAT. 409 con un trasteo en curso |
 | `GET /drivers/pending` | Admin | Conductores por aprobar |
 | `GET /drivers/approved` | Admin | Conductores aprobados. `approvedAt` permite ver si un documento cambió después |
-| `PUT /drivers/me/documents/:kind` | Conductor | Envía la foto (`file`, JPG o PNG, máximo 10 MB) de `LICENSE`, `OWNERSHIP_CARD` o `SOAT`. Reemplaza la anterior |
+| `PUT /drivers/me/documents/:kind` | Conductor | Envía la foto (`file`, JPG o PNG, máximo 10 MB) de `LICENSE`, `OWNERSHIP_CARD`, `SOAT` o `PHOTO` (la cara del conductor, que verán sus clientes). Reemplaza la anterior |
 | `GET /drivers/:id/documents/:kind` | Admin | La foto enviada. 404 si no existe |
 | `PATCH /drivers/:id/documents/:kind` | Admin | Pide otra foto: `problem` (`BLURRY`, `EXPIRED`, `WRONG_DOCUMENT`, `DATA_MISMATCH`) y el `uploadedAt` de la que se revisó. 409 si el conductor ya la cambió |
 | `PATCH /drivers/:id/approval` | Admin | Aprueba o revoca. Con `vehiclePlate`, responde 409 si el conductor ya cambió a otro vehículo que el que se revisó. Revocar lo retira de la búsqueda |
