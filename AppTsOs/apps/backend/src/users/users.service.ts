@@ -6,6 +6,7 @@ import { Service as Trip } from '../services/schemas/service.schema';
 import { UpdateDriverDto } from './dto/update-driver.dto';
 import { DocumentKind, DocumentProblem, UserRole } from '@trasteos/shared';
 import { FileStorage, photoType } from '../storage/file-storage';
+import { withoutMetadata } from '../storage/photo-metadata';
 import * as path from 'path';
 
 interface DocumentRecord {
@@ -69,7 +70,7 @@ export class UsersService {
     const type = content && photoType(content);
     if (!type) throw new BadRequestException('Envía una foto en formato JPG o PNG');
 
-    const url = await this.storage.store(folderOf(userId), this.documentName(userId, kind), content, type);
+    const url = await this.storage.store(folderOf(userId), this.documentName(userId, kind), withoutMetadata(content), type);
     const record = { kind, filename: kind, url, type, uploadedAt: new Date(), verified: false };
     const others = { $filter: { input: { $ifNull: ['$documents', []] }, cond: { $ne: ['$$this.kind', kind] } } };
     const updated = await this.userModel

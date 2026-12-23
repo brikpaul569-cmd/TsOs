@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { Model } from 'mongoose';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { FileStorage, photoType } from '../storage/file-storage';
+import { withoutMetadata } from '../storage/photo-metadata';
 import { User } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
 import { PhotoStage, Service } from './schemas/service.schema';
@@ -69,8 +70,10 @@ export class TripPhotosService {
       throw new ConflictException(`Ya agregaste ${MAX_PHOTOS} fotos en este momento del trasteo, o el viaje avanzó`);
     }
     try {
-      await this.storage.store(folderOf(serviceId), id, content, type);
+      await this.storage.store(folderOf(serviceId), id, withoutMetadata(content), type);
     } catch (error) {
+      // It may have been stored even so. If it cannot be deleted either, its record stays.
+      await this.storage.delete(folderOf(serviceId), [url]);
       await this.serviceModel.updateOne({ _id: serviceId }, { $pull: { photos: { id } } }).exec();
       throw error;
     }

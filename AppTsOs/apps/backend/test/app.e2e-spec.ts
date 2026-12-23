@@ -1338,8 +1338,13 @@ describe('Trasteos API (e2e)', () => {
         await trips().updateOne({ _id: id }, { $set: { completedAt: new Date(Date.now() - 25 * 36e5) } });
         expect((await add(id, client)).status).toBe(409);
         // Where they are stored is nobody's business.
-        const everything = JSON.stringify([(await call('GET', '/services', client)).body, (await call('GET', `/services/${id}`, client)).body]);
-        expect(everything).not.toContain('evidence');
+        const list = (await call('GET', '/services', client)).body;
+        expect(JSON.stringify(list)).toContain(id);
+        expect(JSON.stringify(list)).not.toContain('photos');
+        for (const seen of [list, (await call('GET', `/services/${id}`, client)).body]) {
+          expect(JSON.stringify(seen)).not.toContain('uploads');
+          expect(JSON.stringify(seen)).not.toContain('takenBy');
+        }
       });
 
       it('are up to 6 per side and stage, even when sent at once', async () => {
@@ -1365,6 +1370,28 @@ describe('Trasteos API (e2e)', () => {
         expect(await photosOf(body._id, driver)).toEqual([]);
         expect((await add(body._id, driver)).status).toBe(409);
         expect(await photosOf(body._id, driver)).toEqual([]);
+      });
+
+      it('leave neither file nor record when they cannot be stored', async () => {
+        const { FileStorage } = await import('../src/storage/file-storage');
+        const id = await tripWith({ status: 'LOADING' });
+        const storage = app.get(FileStorage);
+        const store = storage.store.bind(storage);
+        let name = '';
+        // Stored, but the answer is lost.
+        const upload = jest.spyOn(storage, 'store').mockImplementationOnce(async (...file) => {
+          name = file[1];
+          await store(...file);
+          throw new Error('connection lost');
+        });
+        try {
+          expect((await add(id, driver)).status).toBe(500);
+        } finally {
+          upload.mockRestore();
+        }
+        expect(name).not.toBe('');
+        expect(require('fs').readdirSync('uploads').filter((file: string) => file.includes(name))).toEqual([]);
+        expect(await photosOf(id)).toEqual([]);
       });
 
       it('leave no file behind when the account is deleted during the upload', async () => {
