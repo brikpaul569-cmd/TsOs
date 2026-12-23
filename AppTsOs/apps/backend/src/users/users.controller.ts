@@ -7,6 +7,8 @@ import { UsersService } from './users.service';
 import { UpdateDriverDto } from './dto/update-driver.dto';
 import { UpdateAvailabilityDto } from './dto/update-availability.dto';
 import { UpdateApprovalDto } from './dto/update-approval.dto';
+import { ChangeVehicleDto } from './dto/change-vehicle.dto';
+import { ReviewDocumentDto } from './dto/review-document.dto';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { DocumentKind, UserRole } from '@trasteos/shared';
@@ -58,6 +60,17 @@ export class UsersController {
     return new StreamableFile(content, { type });
   }
 
+  @Patch(':id/documents/:kind')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Pedir al conductor que envíe otra foto de un documento' })
+  reviewDocument(
+    @Param('id') id: string,
+    @Param('kind', new ParseEnumPipe(DocumentKind)) kind: DocumentKind,
+    @Body() { problem, uploadedAt }: ReviewDocumentDto,
+  ) {
+    return this.usersService.reportDocumentProblem(id, kind, problem, uploadedAt);
+  }
+
   @Get('me')
   async getMe(@CurrentUser() user: AuthenticatedUser) {
     return this.usersService.getDriverProfile(user.userId);
@@ -66,6 +79,12 @@ export class UsersController {
   @Put('me')
   async updateMe(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateDriverDto) {
     return this.usersService.updateDriverProfile(user.userId, dto);
+  }
+
+  @Put('me/vehicle')
+  @ApiOperation({ summary: 'Cambiar de vehículo; la cuenta vuelve a revisión' })
+  changeVehicle(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangeVehicleDto) {
+    return this.servicesService.changeDriverVehicle(user.userId, dto);
   }
 
   @Patch('me/availability')

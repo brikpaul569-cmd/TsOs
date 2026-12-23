@@ -4,3 +4,13 @@ export enum DocumentKind {
   OWNERSHIP_CARD = 'OWNERSHIP_CARD',
   SOAT = 'SOAT',
 }
+
+/** Why a photo has to be sent again. */
+export enum DocumentProblem {
+  BLURRY = 'BLURRY',
+  EXPIRED = 'EXPIRED',
+  WRONG_DOCUMENT = 'WRONG_DOCUMENT',
+  DATA_MISMATCH = 'DATA_MISMATCH',
+  /** Set by the server when the driver changes vehicle. */
+  OTHER_VEHICLE = 'OTHER_VEHICLE',
+}

@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { UserRole } from '@trasteos/shared';
@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto';
 import { Model } from 'mongoose';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { RatingsService } from '../services/ratings.service';
+import { ReportsService } from '../services/reports.service';
 import { ServicesService } from '../services/services.service';
 import { User } from './schemas/user.schema';
 import { UsersService } from './users.service';
@@ -24,7 +25,14 @@ export class AccountService {
     private readonly usersService: UsersService,
     private readonly servicesService: ServicesService,
     private readonly ratingsService: RatingsService,
+    private readonly reportsService: ReportsService,
   ) {}
+
+  async changePhone(userId: string, phone: string): Promise<{ phone: string }> {
+    const { matchedCount } = await this.userModel.updateOne({ _id: userId, deletedAt: null }, { $set: { phone } });
+    if (!matchedCount) throw new NotFoundException('User not found');
+    return { phone };
+  }
 
   async delete({ userId, role }: AuthenticatedUser, password: string): Promise<{ deleted: true }> {
     // The last admin could not be replaced from the app.
@@ -88,6 +96,7 @@ export class AccountService {
     await this.servicesService.leaveAllTrips({ userId, role });
     await this.servicesService.eraseTraces(userId);
     await this.ratingsService.eraseComments(userId);
+    await this.reportsService.eraseDetails(userId);
     await this.usersService.deleteDocuments(userId);
     await this.userModel.updateOne({ _id: userId }, { $set: { erasedAt: new Date() } });
   }

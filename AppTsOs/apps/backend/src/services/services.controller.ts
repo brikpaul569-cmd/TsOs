@@ -8,7 +8,9 @@ import { QuoteServiceDto } from './dto/quote-service.dto';
 import { RateServiceDto } from './dto/rate-service.dto';
 import { SearchDriversDto } from './dto/search-drivers.dto';
 import { UpdateDriverLocationDto } from './dto/update-driver-location.dto';
+import { CreateReportDto } from './dto/report.dto';
 import { RatingsService } from './ratings.service';
+import { ReportsService } from './reports.service';
 import { ServicesService } from './services.service';
 import { UpdateServiceStatusDto } from './dto/update-service-status.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -26,6 +28,7 @@ export class ServicesController {
   constructor(
     private readonly servicesService: ServicesService,
     private readonly ratingsService: RatingsService,
+    private readonly reportsService: ReportsService,
   ) {}
 
   @Post('search-drivers')
@@ -139,7 +142,11 @@ export class ServicesController {
   @UseGuards(JwtAuthGuard)
   async findOne(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const details = await this.servicesService.getServiceDetails(id, user);
-    return { ...details, myRating: await this.ratingsService.starsGivenBy(user.userId, id) };
+    const [myRating, reported] = await Promise.all([
+      this.ratingsService.starsGivenBy(user.userId, id),
+      this.reportsService.isOpen(id, user.userId),
+    ]);
+    return { ...details, myRating, reported };
   }
 
   @Patch(':id/status')
@@ -197,6 +204,15 @@ export class ServicesController {
   @UseGuards(JwtAuthGuard)
   async rate(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser, @Body() rateServiceDto: RateServiceDto) {
     return this.ratingsService.rate(await this.servicesService.findOne(id), user, rateServiceDto);
+  }
+
+  @Post(':id/report')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Avisar al administrador de un problema con un trasteo propio' })
+  @ApiResponse({ status: 409, description: 'Todavía no tiene conductor' })
+  @UseGuards(JwtAuthGuard)
+  async report(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser, @Body() dto: CreateReportDto) {
+    return this.reportsService.create(await this.servicesService.findOne(id), user, dto);
   }
 
   @Post(':id/driver-response')

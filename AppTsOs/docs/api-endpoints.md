@@ -20,6 +20,7 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /auth/register-driver` | Público | Lo anterior más `vehicle` (`plate`, `brand`, `model`), `vehicleType`, `vehicleColor`, `cargoCapacity`. Queda pendiente de aprobación |
 | `POST /auth/login` | Público | Devuelve `accessToken` y `user` |
 | `GET /auth/me` | Sesión | Perfil actual, con los mismos campos que `user` al iniciar sesión, más `userId` |
+| `PATCH /account` | Autenticado | Cambia el teléfono propio (`phone`) |
 | `POST /account/delete` | Cliente o conductor | Elimina la cuenta propia con `password`. **No se puede deshacer.** 403 si la contraseña no es correcta, 409 con un trasteo en curso. Cancela lo que el cliente tenga pendiente y devuelve a la lista lo que el conductor reservó. Borra nombre, correo, teléfono, vehículo, documentos, ubicación, notas y comentarios. Los viajes quedan para la otra parte solo con la zona, y las estrellas siguen contando. Las sesiones abiertas dejan de servir. Si algo falla a mitad, se reintenta cada minuto |
 
 ## Servicios
@@ -54,11 +55,13 @@ Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOA
 
 | Endpoint | Acceso | Descripción |
 |---|---|---|
-| `PATCH /drivers/me/availability` | Conductor | 403 si no está aprobado; 409 si tiene un viaje activo |
+| `PATCH /drivers/me/availability` | Conductor | 403 si no está aprobado; 409 si tiene un viaje activo o dejó 3 viajes en 24 horas |
+| `PUT /drivers/me/vehicle` | Conductor | Cambia `plate`, `brand`, `model` y `vehicleType`. La cuenta vuelve a revisión, se liberan sus reservas y debe reenviar tarjeta de propiedad y SOAT. 409 con un trasteo en curso |
 | `GET /drivers/pending` | Admin | Conductores por aprobar |
 | `GET /drivers/approved` | Admin | Conductores aprobados. `approvedAt` permite ver si un documento cambió después |
 | `PUT /drivers/me/documents/:kind` | Conductor | Envía la foto (`file`, JPG o PNG, máximo 10 MB) de `LICENSE`, `OWNERSHIP_CARD` o `SOAT`. Reemplaza la anterior |
 | `GET /drivers/:id/documents/:kind` | Admin | La foto enviada. 404 si no existe |
+| `PATCH /drivers/:id/documents/:kind` | Admin | Pide otra foto: `problem` (`BLURRY`, `EXPIRED`, `WRONG_DOCUMENT`, `DATA_MISMATCH`) y el `uploadedAt` de la que se revisó. 409 si el conductor ya la cambió |
 | `PATCH /drivers/:id/approval` | Admin | Aprueba o revoca. Revocar lo retira de la búsqueda |
 
 El primer administrador se crea en el servidor, desde `AppTsOs/apps/backend`:
@@ -66,6 +69,14 @@ El primer administrador se crea en el servidor, desde `AppTsOs/apps/backend`:
 ```bash
 ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='<12 o más caracteres>' npm run create-admin
 ```
+
+## Problemas reportados
+
+| Endpoint | Acceso | Descripción |
+|---|---|---|
+| `POST /services/:id/report` | Cliente o conductor del trasteo | `reason` y `details` opcional (500). Repetirlo reemplaza el anterior y lo vuelve a abrir. 409 si aún no tiene conductor |
+| `GET /reports` | Admin | Los que faltan por resolver, con los datos de contacto de las dos partes |
+| `PATCH /reports/:id` | Admin | `{ "resolved": true }` |
 
 ## WebSocket
 

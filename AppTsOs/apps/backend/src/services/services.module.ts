@@ -7,6 +7,9 @@ import { DriverLocation, DriverLocationSchema } from './schemas/driver-location.
 import { Rating, RatingSchema } from './schemas/rating.schema';
 import { Service, ServiceSchema } from './schemas/service.schema';
 import { RatingsService } from './ratings.service';
+import { Report, ReportSchema } from './schemas/report.schema';
+import { ReportsController } from './reports.controller';
+import { ReportsService } from './reports.service';
 import { ServicesGateway } from './services.gateway';
 import { ServicesService } from './services.service';
 import { ServicesController } from './services.controller';
@@ -18,12 +21,13 @@ import { ServicesController } from './services.controller';
       { name: Service.name, schema: ServiceSchema },
       { name: DriverLocation.name, schema: DriverLocationSchema },
       { name: Rating.name, schema: RatingSchema },
+      { name: Report.name, schema: ReportSchema },
     ]),
     forwardRef(() => UsersModule),
     AuthModule,
   ],
-  controllers: [ServicesController],
-  providers: [ServicesService, RatingsService, ServicesGateway],
-  exports: [ServicesService, RatingsService, ServicesGateway],
+  controllers: [ServicesController, ReportsController],
+  providers: [ServicesService, RatingsService, ReportsService, ServicesGateway],
+  exports: [ServicesService, RatingsService, ReportsService, ServicesGateway],
 })
 export class ServicesModule {}

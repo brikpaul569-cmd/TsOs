@@ -12,6 +12,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Model, Types } from 'mongoose';
 import {
+  DocumentKind,
+  DocumentProblem,
   DriverCancelReason,
   DriverVehicleType,
   ServiceStatus,
@@ -27,6 +29,7 @@ import { CreateServiceDto } from './dto/create-service.dto';
 import { QuoteServiceDto } from './dto/quote-service.dto';
 import { SearchDriversDto } from './dto/search-drivers.dto';
 import { UpdateServiceStatusDto } from './dto/update-service-status.dto';
+import { ChangeVehicleDto } from '../users/dto/change-vehicle.dto';
 import { User } from '../users/schemas/user.schema';
 import { ServicesGateway } from './services.gateway';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -92,6 +95,9 @@ const SCHEDULING = {
   /** Booking reveals the client's details, so it cannot be undone at will. */
   maxReturnsPerDay: 3,
 };
+
+/** Accepted trips a driver may leave in a day. After that, no requests until some time passes. */
+const MAX_TRIPS_LEFT_PER_DAY = 3;
 
 const fromNow = (ms: number): Date => new Date(Date.now() + ms);
 
@@ -662,7 +668,8 @@ export class ServicesService implements OnModuleInit {
     if (await this.hasActiveTrip(driverId)) {
       throw new ConflictException('Termina tu viaje activo antes de empezar este');
     }
-    if (!(await this.reserveDriver(driverId))) {
+    // Whoever left too many trips cannot be available, but still has to do what they booked.
+    if (!(await this.reserveDriver(driverId, await this.hasLeftTooMany(driverId)))) {
       throw new ConflictException('Actívate como disponible en Inicio para empezar el viaje');
     }
 
@@ -1030,9 +1037,10 @@ export class ServicesService implements OnModuleInit {
   }
 
   /** Atomically takes an approved, free driver off the market. False if they were not free. */
-  private async reserveDriver(driverId: string): Promise<boolean> {
+  private async reserveDriver(driverId: string, evenIfOffline = false): Promise<boolean> {
+    const free = evenIfOffline ? this.notReserved() : { available: true };
     const reserved = await this.userModel.findOneAndUpdate(
-      { _id: driverId, role: UserRole.DRIVER, isApproved: true, isActiveDriver: true, available: true },
+      { _id: driverId, role: UserRole.DRIVER, isApproved: true, isActiveDriver: true, ...free },
       { $set: { available: false, reservedAt: new Date() } },
     ).exec();
     if (!reserved) {
@@ -1042,19 +1050,29 @@ export class ServicesService implements OnModuleInit {
     return true;
   }
 
+  private async hasLeftTooMany(driverId: string): Promise<boolean> {
+    const left = await this.serviceModel.countDocuments({
+      // Those without a reason were booked and returned in time, or not started: they limit booking.
+      bookingReturns: { $elemMatch: { driverId, reason: { $ne: null }, at: { $gt: fromNow(-24 * HOUR_MS) } } },
+    });
+    return left >= MAX_TRIPS_LEFT_PER_DAY;
+  }
+
   /**
-   * Puts a driver back on the market, unless they went offline or lost approval in the meantime.
+   * Puts a driver back on the market, unless they went offline, lost approval in the meantime or
+   * have left too many trips.
    * Best effort: the trip change it follows is already saved and must still be announced.
    * With `reservedUntil`, reservations made after that moment are kept.
    */
   private async releaseDriver(driverId: string, reservedUntil?: Date): Promise<void> {
     try {
+      const available = !(await this.hasLeftTooMany(driverId));
       const released = await this.userModel.findOneAndUpdate(
         { _id: driverId, role: UserRole.DRIVER, isApproved: true, isActiveDriver: true, reservedAt: reservedUntil ? { $lte: reservedUntil } : { $ne: null } },
-        { $set: { available: true }, $unset: { reservedAt: 1 } },
+        { $set: { available }, $unset: { reservedAt: 1 } },
       ).exec();
       if (released) {
-        await this.syncDriverAvailability(driverId, true);
+        await this.syncDriverAvailability(driverId, available);
       }
     } catch (err) {
       this.logger.error(`[assignment] could not release driver ${driverId}: ${(err as Error).message}`);
@@ -1210,6 +1228,11 @@ export class ServicesService implements OnModuleInit {
       if (await this.hasActiveTrip(userId)) {
         throw new ConflictException('Termina tu viaje activo antes de recibir nuevas solicitudes');
       }
+      if (await this.hasLeftTooMany(userId)) {
+        throw new ConflictException(
+          `Dejaste ${MAX_TRIPS_LEFT_PER_DAY} viajes en las últimas 24 horas. Podrás recibir solicitudes cuando pase ese tiempo`,
+        );
+      }
     }
 
     const updated = await this.userModel
@@ -1249,6 +1272,34 @@ export class ServicesService implements OnModuleInit {
       await this.releaseAllBookings(driverId);
     }
     return updated;
+  }
+
+  /** Nobody has checked the new vehicle, so the driver goes back to review. */
+  async changeDriverVehicle(driverId: string, { vehicleType, ...dto }: ChangeVehicleDto) {
+    if (await this.isOnTrip(driverId)) {
+      throw new ConflictException('Tienes un trasteo en curso. Podrás cambiar de vehículo cuando termine.');
+    }
+    const vehicle = { plate: dto.plate.trim().toUpperCase(), brand: dto.brand.trim(), model: dto.model.trim() };
+    const { matchedCount } = await this.userModel.updateOne(
+      { _id: driverId, role: UserRole.DRIVER, deletedAt: null, ...this.notReserved() },
+      {
+        $set: {
+          vehicle, vehicleType, vehiclePlate: vehicle.plate, vehicleBrand: vehicle.brand,
+          isApproved: false, isActiveDriver: false, available: false,
+        },
+      },
+    ).exec();
+    if (!matchedCount) {
+      throw new ConflictException('Estás tomando un trasteo en este momento. Intenta de nuevo en un minuto.');
+    }
+    await this.userModel.updateOne(
+      { _id: driverId, 'documents.0': { $exists: true } },
+      { $set: { 'documents.$[old].problem': DocumentProblem.OTHER_VEHICLE } },
+      { arrayFilters: [{ 'old.kind': { $in: [DocumentKind.OWNERSHIP_CARD, DocumentKind.SOAT] } }] },
+    ).exec();
+    await this.syncDriverAvailability(driverId, false);
+    await this.releaseAllBookings(driverId);
+    return { vehicle, vehicleType, isApproved: false };
   }
 
   async updateDriverLocation(

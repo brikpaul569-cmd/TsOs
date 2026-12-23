@@ -367,6 +367,12 @@ describe('Trasteos API (e2e)', () => {
       await goOnline(driverB);
     });
 
+    // The same two drivers leave trips in several tests, which would add up to the daily limit.
+    beforeEach(() => db.collection('services').updateMany(
+      { 'bookingReturns.0': { $exists: true } },
+      { $pull: { bookingReturns: { reason: { $ne: null } } } } as any,
+    ));
+
     it('runs a trip from request to completion', async () => {
       const driverSocket = await connect(driverA);
       await driverSocket.emitWithAck('joinDriver', driverA.id);
@@ -1179,6 +1185,189 @@ describe('Trasteos API (e2e)', () => {
       await call('PATCH', `/drivers/${driverB.id}/approval`, admin, { approved: false });
       const found = await call('POST', '/services/search-drivers', client, { origin: ORIGIN });
       expect(found.body.map((d: any) => d.driverId)).toEqual([driverA.id]);
+    });
+  });
+
+  describe('corrections, reports and limits', () => {
+    const PHOTO = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
+    const trips = () => db.models.Service;
+    const cwd = process.cwd();
+    let driver: Session;
+
+    const send = (kind: string) => {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(PHOTO)]), 'foto.jpg');
+      return fetch(`${baseUrl}/drivers/me/documents/${kind}`, {
+        method: 'PUT', headers: { Authorization: `Bearer ${driver.token}` }, body: form,
+      }).then((r) => r.json());
+    };
+    const mine = async () => (await call('GET', '/drivers/me', driver)).body;
+    const problems = async () => Object.fromEntries((await mine()).documents.map((d: any) => [d.kind, d.problem]));
+    const approve = () => call('PATCH', `/drivers/${driver.id}/approval`, admin, { approved: true });
+    const tripWith = async (changes: Record<string, unknown>) => {
+      const { body } = await call('POST', '/services', client, serviceBody());
+      await trips().updateOne({ _id: body._id }, { $set: { driverId: driver.id, ...changes } });
+      return body._id as string;
+    };
+
+    beforeAll(async () => {
+      process.chdir(require('fs').mkdtempSync(`${require('os').tmpdir()}/trasteos-`));
+      driver = await register('driver', 'corrections@test.co');
+      await approve();
+    });
+    afterAll(async () => {
+      process.chdir(cwd);
+      await trips().deleteMany({ driverId: driver.id });
+      await db.collection('users').deleteOne({ email: 'corrections@test.co' });
+    });
+
+    describe('documents sent back', () => {
+      const review = (session: Session, body: unknown) =>
+        call('PATCH', `/drivers/${driver.id}/documents/SOAT`, session, body);
+
+      it('tells the driver what is wrong until they send another photo', async () => {
+        const [{ uploadedAt }] = await send('SOAT');
+        expect((await review(client, { problem: 'BLURRY', uploadedAt })).status).toBe(403);
+        expect((await review(driver, { problem: 'BLURRY', uploadedAt })).status).toBe(403);
+        expect((await review(admin, { problem: 'UGLY', uploadedAt })).status).toBe(400);
+        expect((await review(admin, { problem: 'BLURRY', uploadedAt })).status).toBe(200);
+        expect(await problems()).toEqual({ SOAT: 'BLURRY' });
+
+        expect(await send('SOAT')).toEqual([{ kind: 'SOAT', uploadedAt: expect.any(String) }]);
+        expect(await problems()).toEqual({ SOAT: undefined });
+        // About a photo that is no longer there.
+        expect((await review(admin, { problem: 'BLURRY', uploadedAt })).status).toBe(409);
+        expect(await problems()).toEqual({ SOAT: undefined });
+      });
+    });
+
+    describe('own data', () => {
+      it('changes the phone of any user', async () => {
+        const res = await call('PATCH', '/account', client, { phone: '+573009998877' });
+        expect(res).toMatchObject({ status: 200, body: { phone: '+573009998877' } });
+        expect((await call('GET', '/auth/me', client)).body.phone).toBe('+573009998877');
+        expect((await call('PATCH', '/account', client, { phone: '123' })).status).toBe(400);
+        expect((await call('PATCH', '/account', client, { phone: '+573009998877', role: 'ADMIN' })).status).toBe(400);
+        expect((await call('PATCH', '/account', undefined, { phone: '+573009998877' })).status).toBe(401);
+        await call('PATCH', '/account', client, { phone: '+573001112233' });
+      });
+
+      it('sends a driver with another vehicle back to review, and frees their bookings', async () => {
+        const vehicle = { plate: ' xyz987 ', brand: 'Kia', model: 'K2700', vehicleType: 'CAMION' };
+        for (const kind of ['LICENSE', 'SOAT', 'OWNERSHIP_CARD']) await send(kind);
+        await approve();
+        const trip = await tripWith({ status: 'IN_TRANSIT' });
+        expect((await call('PUT', '/drivers/me/vehicle', driver, vehicle)).status).toBe(409);
+        await trips().updateOne({ _id: trip }, { $set: { status: 'COMPLETED' } });
+        const booked = await tripWith({ status: 'BOOKED', scheduledAt: new Date(Date.now() + 9e7) });
+
+        expect((await call('PUT', '/drivers/me/vehicle', client, vehicle)).status).toBe(403);
+        expect((await call('PUT', '/drivers/me/vehicle', driver, { ...vehicle, vehicleType: 'BICI' })).status).toBe(400);
+        expect((await call('PUT', '/drivers/me/vehicle', driver, vehicle)).status).toBe(200);
+        expect(await mine()).toMatchObject({
+          vehicle: { plate: 'XYZ987', brand: 'Kia', model: 'K2700' }, vehiclePlate: 'XYZ987', vehicleBrand: 'Kia',
+          vehicleType: 'CAMION', isApproved: false, isActiveDriver: false, available: false,
+        });
+        expect(await problems()).toEqual({ LICENSE: undefined, SOAT: 'OTHER_VEHICLE', OWNERSHIP_CARD: 'OTHER_VEHICLE' });
+        expect((await call('GET', `/services/${booked}`, client)).body).toMatchObject({ status: 'SCHEDULED', driver: null });
+        await call('POST', `/services/${booked}/cancel`, client);
+
+        // The only way: otherwise an approved driver could take trips for a vehicle nobody checked.
+        expect((await call('PUT', '/drivers/me', driver, { vehicleType: 'FURGON' })).status).toBe(400);
+        expect((await call('PUT', '/drivers/me', driver, { vehiclePlate: 'AAA111' })).status).toBe(400);
+        await approve();
+      });
+    });
+
+    describe('reports', () => {
+      const report = (id: string, session: Session, body: unknown) => call('POST', `/services/${id}/report`, session, body);
+      const open = async () => (await call('GET', '/reports', admin)).body;
+
+      it('reach the admin with who and what, until they are resolved', async () => {
+        const id = await tripWith({ status: 'COMPLETED' });
+        expect((await call('GET', `/services/${id}`, client)).body.reported).toBe(false);
+        expect((await report(id, client, { reason: 'DAMAGED_ITEMS', details: ' Rompió la nevera ' })).status).toBe(200);
+        expect((await call('GET', `/services/${id}`, client)).body.reported).toBe(true);
+        expect((await call('GET', `/services/${id}`, driver)).body.reported).toBe(false);
+        expect((await report(id, driver, { reason: 'NOT_PAID' })).status).toBe(200);
+
+        const list = await open();
+        expect(list).toHaveLength(2);
+        expect(list[0]).toMatchObject({
+          serviceId: id, reason: 'DAMAGED_ITEMS', details: 'Rompió la nevera', reporterRole: 'USER',
+          reporter: { name: 'Test client@test.co', phone: '+573001112233' }, other: { name: 'Test corrections@test.co' },
+        });
+        expect(JSON.stringify(list)).not.toContain('passwordHash');
+        for (const session of [client, driver]) {
+          expect((await call('GET', '/reports', session)).status).toBe(403);
+          expect((await call('PATCH', `/reports/${list[0]._id}`, session, { resolved: true })).status).toBe(403);
+        }
+        expect((await call('PATCH', `/reports/${list[0]._id}`, admin, { resolved: true })).status).toBe(200);
+        expect((await open()).map((r: any) => r.reason)).toEqual(['NOT_PAID']);
+        expect((await call('PATCH', '/reports/nope', admin, { resolved: true })).status).toBe(404);
+
+        // Something new about the same trip opens it again instead of adding another.
+        expect((await report(id, client, { reason: 'EXTRA_CHARGE' })).status).toBe(200);
+        expect((await open()).map((r: any) => r.reason).sort()).toEqual(['EXTRA_CHARGE', 'NOT_PAID']);
+      });
+
+      it('are only for who was in the trip, with a known reason', async () => {
+        const id = await tripWith({ status: 'COMPLETED' });
+        expect((await report(id, otherClient, { reason: 'OTHER' })).status).toBe(403);
+        expect((await report(id, driverB, { reason: 'OTHER' })).status).toBe(403);
+        expect((await report(id, client, { reason: 'BORED' })).status).toBe(400);
+        expect((await report(id, client, { reason: 'OTHER', details: 'x'.repeat(501) })).status).toBe(400);
+        const nobody = (await call('POST', '/services', client, serviceBody())).body._id;
+        expect((await report(nobody, client, { reason: 'OTHER' })).status).toBe(409);
+      });
+
+      it('lose what they say when who wrote them leaves', async () => {
+        const user = await register('user', 'reporter@test.co');
+        const { body } = await call('POST', '/services', user, serviceBody());
+        await trips().updateOne({ _id: body._id }, { $set: { status: 'COMPLETED', driverId: driver.id } });
+        await report(body._id, user, { reason: 'OTHER', details: 'Vivo en la 45' });
+        expect((await call('POST', '/account/delete', user, { password: PASSWORD })).status).toBe(200);
+        const left = (await open()).find((r: any) => r.serviceId === body._id);
+        expect(left).toMatchObject({ reason: 'OTHER', reporter: { name: 'Usuario eliminado' } });
+        expect(left.details).toBeUndefined();
+      });
+    });
+
+    describe('drivers who leave many trips', () => {
+      const available = async () => (await mine()).available;
+      const left = (hoursAgo: number, reason?: string) =>
+        ({ bookingReturns: [{ driverId: driver.id, at: new Date(Date.now() - hoursAgo * 36e5), reason }], driverId: null });
+
+      it('stops getting requests for a day after the third, but can keep what was booked', async () => {
+        await call('PATCH', '/drivers/me/availability', driver, { available: true });
+        // Too long ago, and a booking returned in time: neither counts here.
+        await tripWith(left(25, 'TOO_FAR'));
+        await tripWith(left(1));
+        await tripWith(left(2, 'TOO_FAR'));
+        const second = await tripWith({ status: 'DRIVER_ACCEPTED' });
+        const reserve = () => db.collection('users').updateOne(
+          { email: 'corrections@test.co' }, { $set: { available: false, reservedAt: new Date() } });
+        await reserve();
+        await call('POST', `/services/${second}/driver-cancel`, driver, { reason: 'TOO_FAR' });
+        expect(await available()).toBe(true);
+
+        const third = await tripWith({ status: 'DRIVER_ACCEPTED' });
+        await reserve();
+        expect((await call('POST', `/services/${third}/driver-cancel`, driver, { reason: 'TOO_FAR' })).status).toBe(200);
+        expect(await available()).toBe(false);
+        const denied = await call('PATCH', '/drivers/me/availability', driver, { available: true });
+        expect(denied.status).toBe(409);
+        expect(denied.body.message).toContain('3 viajes');
+        expect((await call('PATCH', '/drivers/me/availability', driver, { available: false })).status).toBe(200);
+        for (const id of [second, third]) await call('POST', `/services/${id}/cancel`, client);
+
+        const booked = await tripWith({ status: 'BOOKED', scheduledAt: new Date(Date.now() + 36e5) });
+        expect((await setStatus(booked, driver, 'DRIVER_ACCEPTED')).status).toBe(200);
+        for (const status of ['DRIVER_ARRIVED', 'LOADING', 'IN_TRANSIT', 'UNLOADING', 'COMPLETED']) {
+          expect((await setStatus(booked, driver, status)).status).toBe(200);
+        }
+        expect(await available()).toBe(false);
+      });
     });
   });
 

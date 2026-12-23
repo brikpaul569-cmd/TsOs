@@ -4,6 +4,7 @@ export * from './enums/service-type.enum';
 export * from './enums/driver-vehicle-type.enum';
 export * from './enums/trip-closing.enum';
 export * from './enums/document-kind.enum';
+export * from './enums/report-reason.enum';
 export * from './socket-events';
 export * from './interfaces/jwt-user.interface';
 export * from './interfaces/api-responses';

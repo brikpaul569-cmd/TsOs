@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
-import { DocumentKind, UserRole, DriverVehicleType } from '@trasteos/shared';
+import { DocumentKind, DocumentProblem, UserRole, DriverVehicleType } from '@trasteos/shared';
 
 @Schema({ _id: false })
 export class Vehicle {
@@ -91,6 +91,8 @@ export class User extends Document {
       type: { type: String },
       uploadedAt: Date,
       verified: Boolean,
+      // Goes away with the photo it is about.
+      problem: { type: String, enum: Object.values(DocumentProblem) },
     }],
     default: [],
   })
@@ -101,6 +103,7 @@ export class User extends Document {
     type?: string;
     uploadedAt?: Date;
     verified?: boolean;
+    problem?: DocumentProblem;
   }>;
 
   @Prop({

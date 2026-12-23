@@ -1,11 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { User } from './schemas/user.schema';
 import { Service as Trip } from '../services/schemas/service.schema';
 import { UpdateDriverDto } from './dto/update-driver.dto';
 import { ConfigService } from '@nestjs/config';
-import { DocumentKind, UserRole } from '@trasteos/shared';
+import { DocumentKind, DocumentProblem, UserRole } from '@trasteos/shared';
 import { DeleteObjectCommand, GetObjectCommand, S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -97,6 +97,20 @@ export class UsersService {
     return (updated.documents ?? [])
       .filter((document) => document.kind)
       .map((document) => ({ kind: document.kind, uploadedAt: document.uploadedAt }));
+  }
+
+  /** `uploadedAt` tells which photo was reviewed: a newer one has not been seen. */
+  async reportDocumentProblem(driverId: string, kind: DocumentKind, problem: DocumentProblem, uploadedAt: Date) {
+    const { matchedCount } = Types.ObjectId.isValid(driverId)
+      ? await this.userModel.updateOne(
+        { _id: driverId, role: UserRole.DRIVER, deletedAt: null, documents: { $elemMatch: { kind, uploadedAt } } },
+        { $set: { 'documents.$.problem': problem } },
+      ).exec()
+      : { matchedCount: 0 };
+    if (!matchedCount) {
+      throw new ConflictException('El conductor ya cambió esta foto. Actualiza la lista para ver la nueva');
+    }
+    return { kind, problem };
   }
 
   async readDocument(driverId: string, kind: DocumentKind): Promise<{ content: Buffer; type: string }> {
