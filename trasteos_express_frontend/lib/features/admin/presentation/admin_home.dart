@@ -9,6 +9,8 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../documents/document_viewer.dart';
 import '../../documents/driver_document.dart';
+import '../../reports/reports_remote_datasource.dart';
+import '../../reports/reports_screen.dart';
 import '../data/admin_remote_datasource.dart';
 
 /// Who may drive: the admin approves new drivers and suspends the ones who should not go on.
@@ -27,10 +29,42 @@ class _AdminHomeState extends State<AdminHome> {
   String? _error;
   String? _changing;
 
+  /// Null until it is known.
+  int? _openReports;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _countReports();
+  }
+
+  Future<void> _refresh() => Future.wait([_load(), _countReports()]);
+
+  Future<void> _countReports() async {
+    try {
+      final reports = await sl<ReportsRemoteDatasource>().listOpen();
+      if (mounted) setState(() => _openReports = reports.length);
+    } catch (_) {
+      // The list itself says what fails when it is opened.
+    }
+  }
+
+  Future<void> _openReportsScreen() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReportsScreen()));
+    if (mounted) await _countReports();
+  }
+
+  Future<void> _view(DriverRecord driver, DocumentKind kind) async {
+    final changed = await Navigator.of(context).push(MaterialPageRoute<bool>(
+      builder: (_) => DocumentViewer(
+        driverId: driver.user.id,
+        driverName: driver.user.name,
+        kind: kind,
+        sent: driver.documents[kind]!,
+      ),
+    ));
+    if (changed == true && mounted) await _load();
   }
 
   Future<void> _load() async {
@@ -61,6 +95,7 @@ class _AdminHomeState extends State<AdminHome> {
     final approve = !_approved;
     final name = driver.user.name;
     final missing = driver.missing.map((kind) => kind.label).join(', ');
+    final toResend = driver.toResend.map((kind) => kind.label).join(', ');
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -68,6 +103,7 @@ class _AdminHomeState extends State<AdminHome> {
         content: Text(approve
             ? 'Podrá recibir viajes y ver los datos de los clientes que acepte.'
                 '${missing.isEmpty ? '' : '\n\nTodavía no ha enviado: $missing.'}'
+                '${toResend.isEmpty ? '' : '\n\nDebe enviar otra vez: $toResend.'}'
             : 'Dejará de recibir viajes y se liberarán los que tenga reservados. '
                 'Si tiene un viaje en curso, podrá terminarlo.'),
         actions: [
@@ -100,11 +136,27 @@ class _AdminHomeState extends State<AdminHome> {
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
+            AppCard(
+              padding: EdgeInsets.zero,
+              color: (_openReports ?? 0) > 0 ? AppColors.accent : AppColors.surface,
+              child: ListTile(
+                leading: const Icon(Icons.flag_outlined),
+                title: const Text('Problemas reportados'),
+                subtitle: Text(switch (_openReports) {
+                  null => 'De clientes y conductores',
+                  0 => 'Ninguno por resolver',
+                  final count => '$count por resolver',
+                }),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openReportsScreen,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
             Text('Conductores', style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: AppSpacing.md),
             SegmentedButton<bool>(
@@ -154,6 +206,7 @@ class _AdminHomeState extends State<AdminHome> {
             approved: _approved,
             isChanging: _changing == driver.user.id,
             onChange: _changing == null ? () => _change(driver) : null,
+            onView: (kind) => _view(driver, kind),
           ),
         ),
     ];
@@ -165,12 +218,14 @@ class _DriverCard extends StatelessWidget {
   final bool approved;
   final bool isChanging;
   final VoidCallback? onChange;
+  final ValueChanged<DocumentKind> onView;
 
   const _DriverCard({
     required this.driver,
     required this.approved,
     required this.isChanging,
     required this.onChange,
+    required this.onView,
   });
 
   @override
@@ -211,10 +266,14 @@ class _DriverCard extends StatelessWidget {
 
   Widget _document(BuildContext context, DocumentKind kind) {
     final text = Theme.of(context).textTheme;
-    final sentAt = driver.documents[kind];
+    final sent = driver.documents[kind];
+    final sentAt = sent?.sentAt;
+    final problem = sent?.problem;
     final changed = approved && driver.changedSinceApproval(kind);
     final detail = sentAt == null
         ? 'No lo ha enviado'
+        : problem != null
+        ? 'Debe enviarlo otra vez: ${problem.label.toLowerCase()}'
         : changed
             ? 'Foto nueva: la cambió el ${dateLabel(sentAt)}, ya aprobado'
             : 'Enviado el ${dateLabel(sentAt)}';
@@ -224,17 +283,13 @@ class _DriverCard extends StatelessWidget {
       visualDensity: VisualDensity.compact,
       leading: Icon(
         sentAt == null ? Icons.error_outline : Icons.description_outlined,
-        color: sentAt == null || changed ? AppColors.warning : AppColors.primary,
+        color: sentAt == null || changed || problem != null ? AppColors.warning : AppColors.primary,
       ),
       minLeadingWidth: 0,
       title: Text(kind.label, style: text.titleSmall),
       subtitle: Text(detail, style: text.bodySmall),
       trailing: sentAt == null ? null : const Icon(Icons.chevron_right),
-      onTap: sentAt == null
-          ? null
-          : () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => DocumentViewer(driverId: driver.user.id, driverName: driver.user.name, kind: kind),
-              )),
+      onTap: sentAt == null ? null : () => onView(kind),
     );
   }
 

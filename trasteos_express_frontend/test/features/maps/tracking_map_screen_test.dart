@@ -12,6 +12,7 @@ import 'package:trasteos_express_frontend/features/auth/domain/entities/user_ent
 import 'package:trasteos_express_frontend/features/auth/domain/usecases/get_cached_user_usecase.dart';
 import 'package:trasteos_express_frontend/features/maps/data/datasources/maps_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/maps/presentation/screens/tracking_map_screen.dart';
+import 'package:trasteos_express_frontend/features/reports/report.dart';
 import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/services/data/trip.dart';
 import '../../helpers/fake_maps.dart';
@@ -328,6 +329,47 @@ void main() {
     verify(() => services.cancel('s1')).called(1);
     expect(find.text('Cancelado'), findsOneWidget);
     expect(find.text('Volver al inicio'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('each side reports a problem with its own reasons, once there is a driver', (tester) async {
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    await show(tester, 'SEARCHING_DRIVER', userId: 'c1', extra: {'driverId': null, 'driver': null});
+    expect(find.text('Reportar'), findsNothing);
+    await close(tester);
+
+    await show(tester, 'DRIVER_ACCEPTED', userId: 'd1');
+    await tester.tap(find.text('Reportar'));
+    await settle();
+    expect(find.text('No me pagaron'), findsOneWidget);
+    expect(find.text('Me cobraron de más'), findsNothing);
+    await close(tester);
+
+    await show(tester, 'COMPLETED', userId: 'c1', extra: {'myRating': 5});
+    expect(tester.takeException(), isNull);
+    when(() => services.report('s1', ReportReason.damagedItems, 'Rompió la nevera')).thenAnswer((_) async {});
+    await tester.tap(find.text('Reportar'));
+    await settle();
+    expect(find.text('No me pagaron'), findsNothing);
+    await tester.tap(find.text('Daños o cosas perdidas'));
+    await tester.enterText(find.byType(TextField), ' Rompió la nevera ');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Enviar reporte'));
+    await tester.pump();
+    when(() => services.getById('s1'))
+        .thenAnswer((_) async => trip('COMPLETED', {'myRating': 5, 'reported': true}));
+    await tester.tap(find.text('Enviar reporte'));
+    await settle();
+    verify(() => services.report('s1', ReportReason.damagedItems, 'Rompió la nevera')).called(1);
+    expect(find.text('Recibimos tu reporte'), findsOneWidget);
+    await tester.tap(find.text('Entendido'));
+    await settle();
+    expect(find.text('Reportado'), findsOneWidget);
     await close(tester);
   });
 

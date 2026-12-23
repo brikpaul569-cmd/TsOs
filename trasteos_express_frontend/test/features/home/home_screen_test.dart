@@ -189,6 +189,91 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  Future<void> openProfile(WidgetTester tester) async {
+    await sl<FlutterSecureStorage>().write(key: AppConstants.jwtStorageKey, value: 't');
+    await tester.tap(find.text('Perfil'));
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  Future<void> press(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('changes the phone, and keeps what was written if it fails', (tester) async {
+    await showHome(tester, client);
+    await openProfile(tester);
+    await press(tester, find.text('Teléfono'));
+    await tester.enterText(find.byType(TextField).last, '300');
+    await press(tester, find.text('Guardar'));
+    expect(find.text('Formato: +57XXXXXXXXXX'), findsOneWidget);
+    verifyNever(() => remote.changePhone(any()));
+
+    when(() => remote.changePhone('+573009998877')).thenThrow(const ServerException(message: 'Sin conexión'));
+    await tester.enterText(find.byType(TextField).last, ' +573009998877 ');
+    await press(tester, find.text('Guardar'));
+    expect(find.text('Sin conexión'), findsOneWidget);
+
+    when(() => remote.changePhone('+573009998877')).thenAnswer((_) async {});
+    when(() => remote.getMe()).thenAnswer((_) async => UserModel.fromJson(const {
+          'id': 'c1', 'name': 'Ana Ruiz', 'email': 'e', 'phone': '+573009998877', 'role': 'USER', //
+        }));
+    await press(tester, find.text('Guardar'));
+    expect(find.text('Guardar'), findsNothing);
+    expect(find.text('+573009998877'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('another vehicle sends the driver back to review', (tester) async {
+    await showHome(tester, driver);
+    await openProfile(tester);
+    await press(tester, find.text('ABC123 · Furgón').last);
+    expect(find.textContaining('Tu cuenta volverá a revisión'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    Finder field(String label) => find.widgetWithText(TextFormField, label);
+    await tester.enterText(field('Placa (ABC123)'), 'XYZ987');
+    await tester.enterText(field('Marca'), 'Kia');
+    await press(tester, find.text('Cambiar y pasar a revisión'));
+    expect(find.text('Requerido'), findsOneWidget);
+
+    const vehicle = (plate: 'XYZ987', brand: 'Kia', model: 'K2700', type: 'FURGON', capacity: 1000.0);
+    when(() => remote.changeVehicle(vehicle)).thenAnswer((_) async {});
+    when(() => remote.getMe()).thenAnswer((_) async => UserModel.fromJson(const {
+          'id': 'd1', 'name': 'Luis Mora', 'email': 'e', 'phone': 'p', 'role': 'DRIVER', 'isApproved': false, //
+          'vehicle': {'plate': 'XYZ987', 'brand': 'Kia', 'model': 'K2700'}, 'vehicleType': 'FURGON',
+          'documentsToResend': 2,
+        }));
+    await tester.enterText(field('Modelo'), 'K2700');
+    await press(tester, find.text('Cambiar y pasar a revisión'));
+    verify(() => remote.changeVehicle(vehicle)).called(1);
+    verify(() => location.stop()).called(greaterThan(0));
+    expect(find.text('Tu cuenta está en revisión'), findsOneWidget);
+    expect(find.text('XYZ987 · Furgón'), findsOneWidget);
+    await tester.tap(find.text('Inicio'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('Debes enviar otra vez algún documento'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an approved driver is told that a document was sent back', (tester) async {
+    await showHome(
+      tester,
+      UserModel.fromJson(const {
+        'id': 'd1', 'name': 'Luis Mora', 'role': 'DRIVER', 'isApproved': true, //
+        'documents': [{'kind': 'SOAT', 'uploadedAt': '2026-12-22T15:00:00Z', 'problem': 'EXPIRED'}],
+      }),
+    );
+    expect(find.byType(Switch), findsOneWidget);
+    await tester.tap(find.text('Envía otra vez un documento'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Documentos'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('deletes the account with the password, and only then ends the session', (tester) async {
     await showHome(tester, client);
     const storage = FlutterSecureStorage();

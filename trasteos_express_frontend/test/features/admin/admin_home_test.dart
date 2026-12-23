@@ -4,8 +4,11 @@ import 'package:mocktail/mocktail.dart';
 import 'package:trasteos_express_frontend/core/di/injection_container.dart';
 import 'package:trasteos_express_frontend/features/admin/data/admin_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/admin/presentation/admin_home.dart';
+import 'package:trasteos_express_frontend/features/reports/reports_remote_datasource.dart';
 
 class MockDatasource extends Mock implements AdminRemoteDatasource {}
+
+class MockReports extends Mock implements ReportsRemoteDatasource {}
 
 DriverRecord driver(String id, String name, {List<String> documents = const [], String? approvedAt}) => DriverRecord.fromJson({
       '_id': id,
@@ -21,10 +24,13 @@ DriverRecord driver(String id, String name, {List<String> documents = const [], 
 
 void main() {
   late MockDatasource datasource;
+  late MockReports reports;
 
   setUp(() async {
     await sl.reset();
     sl.registerSingleton<AdminRemoteDatasource>(datasource = MockDatasource());
+    sl.registerSingleton<ReportsRemoteDatasource>(reports = MockReports());
+    when(() => reports.listOpen()).thenAnswer((_) async => []);
   });
 
   Future<void> show(WidgetTester tester) async {
@@ -88,6 +94,30 @@ void main() {
     await show(tester);
     await tap(tester, 'Aprobados');
     expect(find.text('Foto nueva: la cambió el 22 dic 2026, ya aprobado', skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('a document sent back is pointed out, also before approving', (tester) async {
+    final json = {
+      '_id': 'd1', 'name': 'Luis Mora', 'role': 'DRIVER', //
+      'documents': [{'kind': 'SOAT', 'uploadedAt': '2026-12-22T15:00:00Z', 'problem': 'EXPIRED'}],
+    };
+    when(() => datasource.listDrivers(approved: false)).thenAnswer((_) async => [DriverRecord.fromJson(json)]);
+    await show(tester);
+    expect(find.text('Debe enviarlo otra vez: está vencido', skipOffstage: false), findsOneWidget);
+    await tap(tester, 'Aprobar');
+    expect(find.textContaining('Debe enviar otra vez: SOAT.'), findsOneWidget);
+  });
+
+  testWidgets('says how many problems wait, and the drivers show even if that fails', (tester) async {
+    when(() => datasource.listDrivers(approved: false)).thenAnswer((_) async => [driver('d1', 'Luis Mora')]);
+    await show(tester);
+    expect(find.text('Ninguno por resolver'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    when(() => reports.listOpen()).thenAnswer((_) async => throw Exception('offline'));
+    await show(tester);
+    expect(find.text('De clientes y conductores'), findsOneWidget);
+    expect(find.text('Luis Mora', skipOffstage: false), findsOneWidget);
   });
 
   testWidgets('a failed load can be retried', (tester) async {

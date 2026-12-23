@@ -5,6 +5,7 @@ import '../../../../core/enums/driver_cancel_reason.dart';
 import '../../../../core/enums/service_status.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../auth/domain/usecases/get_cached_user_usecase.dart';
+import '../../../reports/report.dart';
 import '../../../socket/data/socket_service.dart';
 import '../../data/services_remote_datasource.dart';
 import '../../data/trip.dart';
@@ -132,6 +133,9 @@ class TripCubit extends Cubit<TripState> {
         () => datasource.rate(serviceId, stars: stars, tags: tags, comment: comment),
         reload: true,
       );
+
+  Future<bool> report(ReportReason reason, String details) =>
+      _submit(() => datasource.report(serviceId, reason, details), reload: true);
 
   /// Sends a request whose result is not a next step. With [reload], the screen stays and shows it.
   Future<bool> _submit(Future<void> Function() send, {bool reload = false}) async {

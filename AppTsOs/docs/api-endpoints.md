@@ -56,7 +56,7 @@ Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOA
 | Endpoint | Acceso | Descripción |
 |---|---|---|
 | `PATCH /drivers/me/availability` | Conductor | 403 si no está aprobado; 409 si tiene un viaje activo o dejó 3 viajes en 24 horas |
-| `PUT /drivers/me/vehicle` | Conductor | Cambia `plate`, `brand`, `model` y `vehicleType`. La cuenta vuelve a revisión, se liberan sus reservas y debe reenviar tarjeta de propiedad y SOAT. 409 con un trasteo en curso |
+| `PUT /drivers/me/vehicle` | Conductor | Cambia `plate`, `brand`, `model`, `vehicleType` y `cargoCapacity` (opcional). La cuenta vuelve a revisión, se liberan sus reservas y debe reenviar tarjeta de propiedad y SOAT. 409 con un trasteo en curso |
 | `GET /drivers/pending` | Admin | Conductores por aprobar |
 | `GET /drivers/approved` | Admin | Conductores aprobados. `approvedAt` permite ver si un documento cambió después |
 | `PUT /drivers/me/documents/:kind` | Conductor | Envía la foto (`file`, JPG o PNG, máximo 10 MB) de `LICENSE`, `OWNERSHIP_CARD` o `SOAT`. Reemplaza la anterior |

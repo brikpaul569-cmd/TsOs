@@ -1,6 +1,8 @@
+import 'package:dartz/dartz.dart' show Either;
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/errors/failures.dart';
 import '../../domain/entities/user_entity.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/usecases/get_cached_user_usecase.dart';
@@ -142,6 +144,17 @@ class AuthCubit extends Cubit<AuthState> {
         return null;
       },
     );
+  }
+
+  /// Both return an error message, or null once it is saved and on screen.
+  Future<String?> changePhone(String phone) => _changeAndRefresh(authRepository.changePhone(phone));
+
+  Future<String?> changeVehicle(VehicleChange vehicle) => _changeAndRefresh(authRepository.changeVehicle(vehicle));
+
+  Future<String?> _changeAndRefresh(Future<Either<Failure, void>> change) async {
+    final error = (await change).fold<String?>((failure) => failure.message, (_) => null);
+    if (error == null) await refreshUser();
+    return error;
   }
 
   /// Brings what may have changed since the sign-in. Without connection, what is on screen stays.

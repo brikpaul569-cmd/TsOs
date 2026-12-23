@@ -1,6 +1,7 @@
 import '../../../core/enums/driver_cancel_reason.dart';
 import '../../../core/enums/service_status.dart';
 import '../../../core/network/api_client.dart';
+import '../../reports/report.dart';
 import 'open_move.dart';
 import 'trip.dart';
 
@@ -44,6 +45,13 @@ class ServicesRemoteDatasource {
   /// The assigned driver leaves a trip that has not been loaded.
   Future<void> cancelAsDriver(String id, DriverCancelReason reason) =>
       apiClient.dio.post('/services/$id/driver-cancel', data: {'reason': reason.value});
+
+  /// Tells the admin about a problem. A second one replaces the first.
+  Future<void> report(String id, ReportReason reason, String details) =>
+      apiClient.dio.post('/services/$id/report', data: {
+        'reason': reason.value,
+        if (details.isNotEmpty) 'details': details,
+      });
 
   Future<void> confirmPayment(String id) => apiClient.dio.post('/services/$id/payment-received');
 

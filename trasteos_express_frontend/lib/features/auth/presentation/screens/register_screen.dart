@@ -6,10 +6,8 @@ import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/step_progress.dart';
-import '../../../../core/widgets/vehicle_option.dart';
 import '../cubit/auth_cubit.dart';
-
-const _vehicleTypes = ['CAMIONETA', 'FURGON', 'CAMION'];
+import '../widgets/account_fields.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -142,7 +140,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
                       if (_onVehicleStep)
-                        _DriverFields(
+                        VehicleFields(
                           plateCtrl: _plateCtrl,
                           brandCtrl: _brandCtrl,
                           modelCtrl: _modelCtrl,
@@ -165,7 +163,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           onSelectionChanged: (value) => setState(() => _isDriver = value.first),
                         ),
                         const SizedBox(height: AppSpacing.md),
-                        _Field(
+                        FormTextField(
                           controller: _nameCtrl,
                           hint: 'Nombre completo',
                           icon: Icons.badge_outlined,
@@ -174,7 +172,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                         const SizedBox(height: AppSpacing.sm),
 
-                        _Field(
+                        FormTextField(
                           controller: _emailCtrl,
                           hint: 'Correo electrónico',
                           icon: Icons.email_outlined,
@@ -189,18 +187,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                         const SizedBox(height: AppSpacing.sm),
 
-                        _Field(
+                        FormTextField(
                           controller: _phoneCtrl,
                           hint: 'Teléfono (+573001234567)',
                           icon: Icons.phone_outlined,
                           keyboardType: TextInputType.phone,
-                          validator: (v) {
-                            if (v?.trim().isEmpty ?? true) return 'Ingresa tu teléfono';
-                            if (!RegExp(r'^\+\d{10,15}$').hasMatch(v!.trim())) {
-                              return 'Formato: +57XXXXXXXXXX';
-                            }
-                            return null;
-                          },
+                          validator: phoneProblem,
                         ),
                         const SizedBox(height: AppSpacing.sm),
 
@@ -264,35 +256,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
 // ─── Widgets internos ─────────────────────────────────────────────────────────
 
-class _Field extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final IconData icon;
-  final TextInputType? keyboardType;
-  final String? Function(String?)? validator;
-
-  const _Field({
-    required this.controller,
-    required this.hint,
-    required this.icon,
-    this.keyboardType,
-    this.validator,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      decoration: InputDecoration(
-        labelText: hint,
-        prefixIcon: Icon(icon, size: 20),
-      ),
-      validator: validator,
-    );
-  }
-}
-
 class _PasswordField extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
@@ -326,83 +289,6 @@ class _PasswordField extends StatelessWidget {
         ),
       ),
       validator: validator,
-    );
-  }
-}
-
-class _DriverFields extends StatelessWidget {
-  final TextEditingController plateCtrl;
-  final TextEditingController brandCtrl;
-  final TextEditingController modelCtrl;
-  final TextEditingController capacityCtrl;
-  final String vehicleType;
-  final void Function(String) onTypeChanged;
-
-  const _DriverFields({
-    required this.plateCtrl,
-    required this.brandCtrl,
-    required this.modelCtrl,
-    required this.capacityCtrl,
-    required this.vehicleType,
-    required this.onTypeChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final type in _vehicleTypes)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: VehicleOption(type: type, selected: type == vehicleType, onTap: () => onTypeChanged(type)),
-          ),
-        const SizedBox(height: AppSpacing.sm),
-
-        _Field(
-          controller: plateCtrl,
-          hint: 'Placa (ABC123)',
-          icon: Icons.confirmation_number_outlined,
-          validator: (v) =>
-              (v?.trim().isEmpty ?? true) ? 'Ingresa la placa' : null,
-        ),
-        const SizedBox(height: AppSpacing.sm),
-
-        Row(children: [
-          Expanded(
-            child: _Field(
-              controller: brandCtrl,
-              hint: 'Marca',
-              icon: Icons.directions_car_outlined,
-              validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? 'Requerido' : null,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: _Field(
-              controller: modelCtrl,
-              hint: 'Modelo',
-              icon: Icons.car_repair_outlined,
-              validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? 'Requerido' : null,
-            ),
-          ),
-        ]),
-        const SizedBox(height: AppSpacing.sm),
-
-        _Field(
-          controller: capacityCtrl,
-          hint: 'Capacidad de carga (kg)',
-          icon: Icons.scale_outlined,
-          keyboardType: TextInputType.number,
-          validator: (v) {
-            final n = double.tryParse(v ?? '');
-            if (n == null || n <= 0) return 'Capacidad no válida';
-            return null;
-          },
-        ),
-      ],
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import '../../../../core/errors/exceptions.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
+import '../../domain/entities/user_entity.dart';
 import '../models/user_model.dart';
 
 class AuthRemoteDatasource {
@@ -159,6 +160,30 @@ class AuthRemoteDatasource {
         message: apiErrorMessage(e, fallback: 'No pudimos eliminar tu cuenta. Intenta de nuevo.'),
         statusCode: e.response?.statusCode,
       );
+    }
+  }
+
+  Future<void> changePhone(String phone) =>
+      _change('PATCH', '/account', {'phone': phone}, 'No pudimos cambiar tu teléfono. Intenta de nuevo.');
+
+  Future<void> changeVehicle(VehicleChange vehicle) => _change(
+        'PUT',
+        '/drivers/me/vehicle',
+        {
+          'plate': vehicle.plate,
+          'brand': vehicle.brand,
+          'model': vehicle.model,
+          'vehicleType': vehicle.type,
+          'cargoCapacity': vehicle.capacity,
+        },
+        'No pudimos cambiar tu vehículo. Intenta de nuevo.',
+      );
+
+  Future<void> _change(String method, String path, Object data, String fallback) async {
+    try {
+      await apiClient.dio.request<void>(path, data: data, options: Options(method: method));
+    } on DioException catch (e) {
+      throw ServerException(message: apiErrorMessage(e, fallback: fallback), statusCode: e.response?.statusCode);
     }
   }
 

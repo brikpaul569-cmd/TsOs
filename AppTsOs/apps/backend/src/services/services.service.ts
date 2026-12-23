@@ -1275,7 +1275,7 @@ export class ServicesService implements OnModuleInit {
   }
 
   /** Nobody has checked the new vehicle, so the driver goes back to review. */
-  async changeDriverVehicle(driverId: string, { vehicleType, ...dto }: ChangeVehicleDto) {
+  async changeDriverVehicle(driverId: string, { vehicleType, cargoCapacity, ...dto }: ChangeVehicleDto) {
     if (await this.isOnTrip(driverId)) {
       throw new ConflictException('Tienes un trasteo en curso. Podrás cambiar de vehículo cuando termine.');
     }
@@ -1285,6 +1285,7 @@ export class ServicesService implements OnModuleInit {
       {
         $set: {
           vehicle, vehicleType, vehiclePlate: vehicle.plate, vehicleBrand: vehicle.brand,
+          ...(cargoCapacity ? { cargoCapacity } : {}),
           isApproved: false, isActiveDriver: false, available: false,
         },
       },

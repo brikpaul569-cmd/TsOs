@@ -1,4 +1,5 @@
 import '../../../../core/enums/user_role.dart';
+import '../../../documents/driver_document.dart';
 import '../../domain/entities/user_entity.dart';
 
 class UserModel extends UserEntity {
@@ -18,6 +19,7 @@ class UserModel extends UserEntity {
     super.cargoCapacity,
     super.available,
     super.rating,
+    super.documentsToResend,
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
@@ -51,6 +53,9 @@ class UserModel extends UserEntity {
       rating: json['rating'] != null 
           ? double.tryParse(json['rating'].toString()) 
           : null,
+      // Some replies count them and others bring the documents.
+      documentsToResend: (json['documentsToResend'] as num?)?.toInt() ??
+          sentDocuments(json['documents']).values.where((sent) => sent.problem != null).length,
     );
   }
 
@@ -75,6 +80,7 @@ class UserModel extends UserEntity {
       'cargoCapacity': cargoCapacity,
       'available': available,
       'rating': rating,
+      'documentsToResend': documentsToResend,
     };
   }
 }

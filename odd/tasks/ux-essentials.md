@@ -16,6 +16,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S10** (user, 2026-12-22): "si", in answer to: "Al eliminarla, borraría nombre, correo, teléfono y documentos, y conservaría los viajes sin esos datos para no dañar el historial de la otra persona. No se podría eliminar con un viaje en curso. ¿La construyo con esas reglas?" Assumptions: it asks for the password; pending requests are cancelled and booked moves return to the list; past trips keep only the area; stars stay but comments go; admins cannot delete themselves from the app.
 - **S11** (user, 2026-12-22): "no podemos hacer esa prueba automatica desde aca desde mi maquina? y si es necesario crear la pantalla de admin y demas ?"
 - **S12** (user, 2026-12-22): "si", in answer to: "¿Construyo ahora el envío de documentos del conductor (licencia, tarjeta de propiedad y SOAT), para que puedas verlos antes de aprobarlo?"
+- **S13** (user, 2026-12-22): "Si dale vanos por esos puntos", in answer to the offer to build, without accounts or payments, the points 2 (location with the screen off, and resuming mid-trip), 5 (sending documents back with a reason), 6 (reporting a problem to the admin), 8 (changing the phone or the vehicle from the profile) and 9 (limit of trips left: 3 in 24 hours).
 
 ## Tasks
 
@@ -33,6 +34,8 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T10 | S10 | inline | done, in the commits that add this line: account deletion in the backend and the app |
 | T11 | S11 | inline | done, in the commits that add this line: admin panel in the app, automatic full-trip test |
 | T12 | S12 | inline | done, in the commits that add this line: drivers send three documents as photos, admins see them |
+| T13 | S13 | inline | done on `feat/background-location` (2d87a7c): point 2 |
+| T14 | S13 | inline | done on `feat/trust-and-corrections` (e9e057d and the commit that adds this line): points 5, 6, 8 and 9 |
 
 Later phases, each to be agreed before it starts: push notifications (needs Firebase); password recovery and legal pages.
 
@@ -80,3 +83,8 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Risk: item 2 (personal documents and who can see them).
 - Review of e102f72..c7ee043 (risk, resilience, reliability): approved with no blockers and acknowledged. Fixed test-first in the commit that adds this line: the admin sees which photos changed after the approval, deletion also erases a photo the database never recorded, and a photo taken while Android closed the app is sent on return. Accepted: files sent through the older `POST /drivers/me/documents`, which no app uses, have no kind and are not listed. GREEN: 43 unit, 99 e2e, 98 Flutter tests and the full trip.
 - Risk: item 2 (what is erased and shown of personal documents).
+- T13 and T14: a driver keeps sharing the location behind other apps and after reopening mid-trip. The admin asks for another photo with a reason, only about the photo they saw. A new vehicle sends the driver back to review and frees their bookings; `PUT /drivers/me` no longer changes type or plate, which skipped that review (the app never used it). Either side reports a problem once per trip; a second report replaces the first. After leaving 3 accepted trips in 24 hours a driver gets no requests, but can still do what they booked.
+- Backend tests seen failing first (7), then GREEN: 43 unit, 106 e2e, 109 Flutter tests; analyzer and tsc clean; the full trip now covers each point except the limit and the location. App tests of T14 were written after the code.
+- Assumptions: every reason but those that end the trip counts for the limit; a document sent back does not suspend an approved driver.
+- Not covered: the location on a real phone with the screen off; on Android 13 and later its notice may be hidden, because the app does not ask for the notifications permission; a report does not alert the admin outside the app.
+- Risk: item 2 (who may drive) and item 3 (`PUT /drivers/me` accepts fewer fields).

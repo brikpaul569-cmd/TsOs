@@ -9,6 +9,12 @@ import '../../../../core/widgets/app_card.dart';
 import '../../../auth/domain/entities/user_entity.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
 import 'delete_account_sheet.dart';
+import 'edit_account_sheets.dart';
+
+const _reportHelp = (
+  '¿Cómo reporto un problema?',
+  'Abre el trasteo en «Viajes» y toca «Reportar». Lo revisará el administrador.',
+);
 
 /// Answers must match what the backend allows.
 const _clientHelp = [
@@ -31,6 +37,7 @@ const _clientHelp = [
     'Si pides ayudantes y no hay ascensor, se suma un valor por cada piso y ayudante. '
         'Lo ves en el detalle del precio antes de solicitar.',
   ),
+  _reportHelp,
 ];
 
 const _driverHelp = [
@@ -46,8 +53,14 @@ const _driverHelp = [
   ),
   (
     '¿Qué hago si no puedo seguir con un viaje?',
-    'Antes de cargar, toca «No puedo hacerlo» y elige el motivo. Casi siempre buscaremos otro conductor.',
+    'Antes de cargar, toca «No puedo hacerlo» y elige el motivo. Casi siempre buscaremos otro conductor. '
+        'Si dejas 3 viajes en 24 horas, no recibirás solicitudes hasta que pase ese tiempo.',
   ),
+  (
+    '¿Y si cambio de vehículo?',
+    'Cámbialo aquí, en tu perfil. Tendrás que enviar los documentos del nuevo y esperar a que lo aprobemos.',
+  ),
+  _reportHelp,
   (
     '¿Cómo funcionan los trasteos programados?',
     'Los reservas con anticipación y puedes salir desde 3 horas antes. '
@@ -148,12 +161,16 @@ class _ProfileTabState extends State<ProfileTab> {
                     leading: const Icon(Icons.phone_outlined),
                     title: const Text('Teléfono'),
                     subtitle: Text(user.phone),
+                    trailing: const Icon(Icons.edit_outlined, size: 20, semanticLabel: 'Cambiar teléfono'),
+                    onTap: () => showPhoneSheet(context, user),
                   ),
                   if (user.isDriver)
                     ListTile(
                       leading: const Icon(Icons.local_shipping_outlined),
                       title: Text(vehicle.isEmpty ? 'Tu vehículo' : vehicle),
                       subtitle: Text([plate, vehicleLabel(user.vehicleType)].nonNulls.join(' · ')),
+                      trailing: const Icon(Icons.edit_outlined, size: 20, semanticLabel: 'Cambiar vehículo'),
+                      onTap: () => showVehicleSheet(context, user),
                     ),
                   if (user.isDriver)
                     ListTile(

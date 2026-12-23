@@ -34,6 +34,9 @@ class Trip {
   /// Stars the signed-in user gave to the other side, or null.
   final int? myRating;
 
+  /// Whether the signed-in user reported a problem nobody has resolved yet.
+  final bool reported;
+
   /// Only when the driver ended the trip.
   final DriverCancelReason? cancelReason;
 
@@ -54,6 +57,7 @@ class Trip {
     this.paymentMethod = PaymentMethod.cash,
     this.isPaid = false,
     this.myRating,
+    this.reported = false,
     this.cancelReason,
   });
 
@@ -74,6 +78,7 @@ class Trip {
         paymentMethod: PaymentMethod.fromString(json['paymentMethod']),
         isPaid: json['paidAt'] != null,
         myRating: (json['myRating'] as num?)?.toInt(),
+        reported: json['reported'] == true,
         cancelReason: DriverCancelReason.fromString(json['cancelReason']),
       );
 
@@ -94,6 +99,7 @@ class Trip {
         paymentMethod: paymentMethod,
         isPaid: isPaid,
         myRating: myRating,
+        reported: reported,
         cancelReason: cancelReason,
       );
 }

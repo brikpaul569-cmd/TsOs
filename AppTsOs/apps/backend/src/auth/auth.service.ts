@@ -155,6 +155,7 @@ export class AuthService {
       cargoCapacity: user.cargoCapacity,
       available: user.available,
       rating: user.rating,
+      documentsToResend: user.documents?.filter((document) => document.problem).length ?? 0,
     };
   }
 }

@@ -7,8 +7,7 @@ import '../../documents/driver_document.dart';
 class DriverRecord {
   final UserEntity user;
 
-  /// When they sent each document.
-  final Map<DocumentKind, DateTime> documents;
+  final Map<DocumentKind, SentDocument> documents;
 
   final DateTime? approvedAt;
 
@@ -16,11 +15,16 @@ class DriverRecord {
 
   /// Whoever approved them has not seen this photo.
   bool changedSinceApproval(DocumentKind kind) =>
-      approvedAt != null && (documents[kind]?.isAfter(approvedAt!) ?? false);
+      approvedAt != null && (documents[kind]?.sentAt.isAfter(approvedAt!) ?? false);
 
   List<DocumentKind> get missing => [
         for (final kind in DocumentKind.values)
           if (!documents.containsKey(kind)) kind,
+      ];
+
+  List<DocumentKind> get toResend => [
+        for (final MapEntry(key: kind, value: sent) in documents.entries)
+          if (sent.problem != null) kind,
       ];
 
   factory DriverRecord.fromJson(Map<String, dynamic> json) => DriverRecord(

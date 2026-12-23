@@ -19,7 +19,7 @@ class MockDatasource extends Mock implements DocumentsRemoteDatasource {}
 
 final _png = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
-final _date = DateTime(2026, 12, 22);
+final _date = SentDocument(DateTime(2026, 12, 22));
 
 void main() {
   late MockDatasource datasource;
@@ -111,10 +111,65 @@ void main() {
   testWidgets('the admin sees the photo, also after a failed attempt', (tester) async {
     when(() => datasource.photo('d1', DocumentKind.soat))
         .thenAnswer((_) async => throw DioException(requestOptions: RequestOptions()));
-    await show(tester, const DocumentViewer(driverId: 'd1', driverName: 'Luis Mora', kind: DocumentKind.soat));
+    await show(tester, DocumentViewer(driverId: 'd1', driverName: 'Luis Mora', kind: DocumentKind.soat, sent: _date));
     when(() => datasource.photo('d1', DocumentKind.soat)).thenAnswer((_) async => _png);
     await tap(tester, find.text('Reintentar'));
     expect(find.bySemanticsLabel('SOAT de Luis Mora'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a document sent back says why, and the new photo settles it', (tester) async {
+    when(() => datasource.mine()).thenAnswer((_) async => {
+          DocumentKind.license: _date,
+          DocumentKind.ownershipCard: _date,
+          DocumentKind.soat: SentDocument(_date.sentAt, problem: DocumentProblem.expired),
+        });
+    when(() => datasource.send(DocumentKind.soat, any())).thenAnswer(
+        (_) async => {for (final kind in DocumentKind.values) kind: _date});
+    await show(tester, const DocumentsScreen());
+    expect(find.text('Necesitamos que envíes otra vez un documento.'), findsOneWidget);
+    expect(find.text('Está vencido. Envía el vigente.', skipOffstage: false), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tap(tester, find.text('Enviar otra foto', skipOffstage: false));
+    await tap(tester, find.text('Tomar foto'));
+    expect(find.textContaining('Está vencido', skipOffstage: false), findsNothing);
+    expect(find.text('Enviar otra foto', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('the admin asks for another photo of the one they saw', (tester) async {
+    when(() => datasource.photo('d1', DocumentKind.soat)).thenAnswer((_) async => _png);
+    when(() => datasource.askAgain('d1', DocumentKind.soat, _date, DocumentProblem.blurry)).thenAnswer((_) async =>
+        throw DioException(
+            requestOptions: RequestOptions(),
+            response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {'message': 'Ya cambió'})));
+    bool? changed;
+    await show(
+      tester,
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => changed = await Navigator.of(context).push(MaterialPageRoute<bool>(
+              builder: (_) =>
+                  DocumentViewer(driverId: 'd1', driverName: 'Luis Mora', kind: DocumentKind.soat, sent: _date),
+            )),
+            child: const Text('Abrir'),
+          ),
+        ),
+      ),
+    );
+    await tap(tester, find.text('Abrir'));
+    await tap(tester, find.text('Pedir otra foto'));
+    expect(find.text('Es del vehículo anterior'), findsNothing);
+    await tap(tester, find.text('No se lee bien'));
+    expect(find.text('Ya cambió'), findsOneWidget);
+    expect(changed, isNull);
+
+    when(() => datasource.askAgain('d1', DocumentKind.soat, _date, DocumentProblem.blurry)).thenAnswer((_) async {});
+    ScaffoldMessenger.of(tester.element(find.byType(DocumentViewer))).clearSnackBars();
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Pedir otra foto'));
+    await tap(tester, find.text('No se lee bien'));
+    expect(changed, isTrue);
+    expect(find.text('Le pediste otra foto a Luis Mora'), findsOneWidget);
   });
 }

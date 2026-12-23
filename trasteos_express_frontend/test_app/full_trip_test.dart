@@ -293,7 +293,26 @@ void main() {
     await tap('SOAT');
     await see(find.byType(RawImage));
     await shot('admin-documento');
+    await tap('Pedir otra foto');
+    await shot('admin-pedir-otra-foto');
+    await tap('Está vencido');
+    await see(find.text('Debe enviarlo otra vez: está vencido'));
+    await shot('admin-documento-devuelto');
+    await signOut();
+
+    debugPrint('>> the driver sends another photo of the one sent back');
+    await signIn('luis@example.invalid');
+    await see(find.textContaining('Debes enviar otra vez'));
+    await tap('Mis documentos');
+    await see(find.text('Está vencido. Envía el vigente.'));
+    await shot('conductor-documento-devuelto');
+    await tap('Enviar otra foto');
+    await tap('Tomar foto');
+    await see(find.text('Ya los enviaste todos. Si alguno vence, cambia la foto aquí.'));
     await tapOn(find.byType(BackButton));
+    await see(find.textContaining('Envía una foto de tu licencia'));
+    await signOut();
+    await signIn('admin@example.invalid');
     await tap('Aprobar');
     await tap('Sí, aprobar');
     await see(find.text('No hay conductores por aprobar. Desliza para actualizar.'));
@@ -346,6 +365,13 @@ void main() {
     await see(find.text('Conductor en camino'));
     await see(find.text('Luis Mora'));
     await shot('cliente-conductor-en-camino');
+    await tap('Reportar');
+    await tap('Mal trato o inseguridad');
+    await shot('cliente-reporta');
+    await tap('Enviar reporte');
+    await tap('Entendido');
+    await see(find.text('Reportado'));
+    await shot('cliente-reportado');
     for (final (status, label) in [
       ('DRIVER_ARRIVED', 'Conductor llegó'),
       ('LOADING', 'Cargando'),
@@ -393,8 +419,21 @@ void main() {
     await rate('conductor-califica-programado');
     expect((await client.get('/services/$scheduled'))['status'], 'COMPLETED');
 
-    debugPrint('>> the driver deletes the account');
+    debugPrint('>> the driver changes phone and vehicle');
     await tap('Perfil');
+    await tap('Teléfono');
+    await write('Teléfono (+573001234567)', '+573009998877');
+    await tap('Guardar');
+    await see(find.text('+573009998877'));
+    await tap('Chevrolet NHR');
+    await write('Placa (ABC123)', 'XYZ987');
+    await shot('conductor-cambia-vehiculo');
+    await tap('Cambiar y pasar a revisión');
+    await see(find.text('Tu cuenta está en revisión'));
+    await see(find.textContaining('XYZ987'));
+    await shot('conductor-perfil-en-revision');
+
+    debugPrint('>> the driver deletes the account');
     await tap('Eliminar cuenta');
     await write('Tu contraseña', _password);
     await tap('Eliminar mi cuenta');
@@ -412,7 +451,19 @@ void main() {
     await see(find.text('Cancelado'));
     expect((await client.get('/services/$stuck'))['status'], 'CANCELLED');
 
+    debugPrint('>> the admin resolves what the client reported');
+    await tap('Volver al inicio');
+    await tap('Inicio');
+    await see(find.text('1 por resolver'));
+    await shot('admin-inicio-con-reporte');
+    await tap('Problemas reportados');
+    await see(find.text('Mal trato o inseguridad'));
+    await shot('admin-reportes');
+    await tap('Marcar como resuelto');
+    await tap('Sí, se resolvió');
+    await see(find.text('No hay problemas por resolver.'));
+
     endLiveSession();
     await tester.pumpWidget(const SizedBox());
-  }, timeout: const Timeout(Duration(minutes: 4)));
+  }, timeout: const Timeout(Duration(minutes: 6)));
 }

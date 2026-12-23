@@ -45,6 +45,12 @@ abstract class AuthRepository {
   /// Elimina la cuenta en el servidor (POST /account/delete) y todo lo guardado en el teléfono.
   Future<Either<Failure, void>> deleteAccount(String password);
 
+  /// Cambia el teléfono propio (PATCH /account).
+  Future<Either<Failure, void>> changePhone(String phone);
+
+  /// Cambia el vehículo (PUT /drivers/me/vehicle). La cuenta vuelve a revisión.
+  Future<Either<Failure, void>> changeVehicle(VehicleChange vehicle);
+
   /// Actualiza la disponibilidad del conductor (PATCH /drivers/me/availability).
   Future<Either<Failure, UserEntity>> updateDriverAvailability(bool available);
 }

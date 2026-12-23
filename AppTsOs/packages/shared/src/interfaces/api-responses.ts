@@ -21,6 +21,8 @@ export interface AuthUserResponse {
   cargoCapacity?: number;
   available?: boolean;
   rating?: number;
+  /** How many photos an admin sent back and the driver has not replaced. */
+  documentsToResend?: number;
   documents?: Array<{
     kind?: string;
     filename: string;

@@ -15,6 +15,7 @@ import '../../../../core/utils/cargo_label.dart';
 import '../../../../core/utils/currency.dart';
 import '../../../../core/utils/schedule_label.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
+import '../../../reports/report_sheet.dart';
 import '../../../services/data/trip.dart';
 import '../../../services/presentation/cubit/trip_cubit.dart';
 import '../../../services/presentation/widgets/rating_sheet.dart';
@@ -94,6 +95,13 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                   ),
                 ),
                 const _BackButton(),
+                // There is someone to report once a driver took it.
+                if (trip.driverId != null && !state.isAdmin)
+                  Positioned(
+                    top: MediaQuery.paddingOf(context).top + AppSpacing.sm,
+                    left: AppSpacing.md + 48 + AppSpacing.sm,
+                    child: _ReportButton(reported: trip.reported, onPressed: () => _report(context)),
+                  ),
                 Positioned(
                   top: MediaQuery.paddingOf(context).top + 18,
                   right: AppSpacing.md,
@@ -208,6 +216,25 @@ Future<void> _askRating(BuildContext context) async {
   if (draft == null || cubit.isClosed) return;
   // The panel gives the thanks: a message here would cover its button.
   await cubit.rate(stars: draft.stars, tags: draft.tags, comment: draft.comment);
+}
+
+Future<void> _report(BuildContext context) async {
+  final cubit = context.read<TripCubit>();
+  final draft = await showReportSheet(
+    context,
+    isDriver: cubit.state.isDriver,
+    alreadyReported: cubit.state.trip?.reported ?? false,
+  );
+  if (draft == null || cubit.isClosed) return;
+  if (!await cubit.report(draft.reason, draft.details) || !context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Recibimos tu reporte'),
+      content: const Text('El administrador lo revisará. Si necesita algo más, te llamará al teléfono de tu perfil.'),
+      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Entendido'))],
+    ),
+  );
 }
 
 /// Trips open above the home screen; without it below, go there.
@@ -367,6 +394,28 @@ class _BackButton extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ReportButton extends StatelessWidget {
+  final bool reported;
+  final VoidCallback onPressed;
+
+  const _ReportButton({required this.reported, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.surface,
+          foregroundColor: AppColors.textPrimary,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          elevation: 4,
+          shadowColor: Colors.black38,
+        ),
+        onPressed: onPressed,
+        icon: Icon(reported ? Icons.flag : Icons.flag_outlined, size: 20),
+        label: Text(reported ? 'Reportado' : 'Reportar'),
+      );
 }
 
 class _LoadingOrError extends StatelessWidget {

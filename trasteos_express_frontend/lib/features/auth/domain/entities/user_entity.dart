@@ -22,6 +22,9 @@ class UserEntity extends Equatable {
   final bool? available;
   final double? rating;
 
+  /// Photos an admin sent back and the driver has not replaced.
+  final int documentsToResend;
+
   const UserEntity({
     required this.id,
     required this.name,
@@ -38,6 +41,7 @@ class UserEntity extends Equatable {
     this.cargoCapacity,
     this.available,
     this.rating,
+    this.documentsToResend = 0,
   });
 
   /// Si el usuario es conductor.
@@ -62,6 +66,7 @@ class UserEntity extends Equatable {
         cargoCapacity,
         available,
         rating,
+        documentsToResend,
       ];
 }
 
@@ -76,3 +81,6 @@ class VehicleInfo extends Equatable {
   @override
   List<Object?> get props => [plate, brand, model];
 }
+
+/// The vehicle a driver changes to. The capacity is in kilos.
+typedef VehicleChange = ({String plate, String brand, String model, String type, double capacity});

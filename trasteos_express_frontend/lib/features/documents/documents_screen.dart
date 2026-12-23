@@ -23,7 +23,7 @@ class DocumentsScreen extends StatefulWidget {
 
 class _DocumentsScreenState extends State<DocumentsScreen> {
   /// Null until the first load ends.
-  Map<DocumentKind, DateTime>? _sent;
+  Map<DocumentKind, SentDocument>? _sent;
   String? _error;
   DocumentKind? _sending;
   final _storage = sl<FlutterSecureStorage>();
@@ -151,9 +151,12 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       ];
     }
     final missing = DocumentKind.values.length - sent.length;
+    final again = sent.values.where((document) => document.problem != null).length;
     return [
       Text(
-        missing == 0
+        again > 0
+            ? 'Necesitamos que envíes otra vez ${again == 1 ? 'un documento' : '$again documentos'}.'
+            : missing == 0
             ? 'Ya los enviaste todos. Si alguno vence, cambia la foto aquí.'
             : 'Envía una foto de cada uno. Solo los verá quien aprueba a los conductores.',
         style: Theme.of(context).textTheme.bodyMedium,
@@ -166,7 +169,9 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     ];
   }
 
-  Widget _card(DocumentKind kind, DateTime? sentAt) {
+  Widget _card(DocumentKind kind, SentDocument? sent) {
+    final sentAt = sent?.sentAt;
+    final problem = sent?.problem;
     final text = Theme.of(context).textTheme;
     final action = _sending == null ? () => _send(kind) : null;
     return AppCard(
@@ -174,22 +179,28 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         children: [
           Row(
             children: [
-              AppBadge.icon(sentAt == null ? Icons.description_outlined : Icons.check),
+              problem != null
+                  ? const AppBadge.icon(Icons.priority_high, color: AppColors.warning)
+                  : AppBadge.icon(sentAt == null ? Icons.description_outlined : Icons.check),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(kind.label, style: text.titleMedium),
-                    Text(sentAt == null ? 'Falta enviarlo' : 'Enviado el ${dateLabel(sentAt)}', style: text.bodySmall),
+                    Text(
+                      problem?.driverExplanation ??
+                          (sentAt == null ? 'Falta enviarlo' : 'Enviado el ${dateLabel(sentAt)}'),
+                      style: text.bodySmall,
+                    ),
                   ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          sentAt == null
-              ? AppButton(label: 'Enviar foto', isLoading: _sending == kind, onPressed: action)
+          sentAt == null || problem != null
+              ? AppButton(label: problem == null ? 'Enviar foto' : 'Enviar otra foto', isLoading: _sending == kind, onPressed: action)
               : AppButton.secondary(label: 'Cambiar foto', isLoading: _sending == kind, onPressed: action),
         ],
       ),

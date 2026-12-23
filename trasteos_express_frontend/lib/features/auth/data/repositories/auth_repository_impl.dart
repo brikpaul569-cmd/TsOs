@@ -157,6 +157,24 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<Either<Failure, void>> changePhone(String phone) => _send(() => remoteDatasource.changePhone(phone));
+
+  @override
+  Future<Either<Failure, void>> changeVehicle(VehicleChange vehicle) =>
+      _send(() => remoteDatasource.changeVehicle(vehicle));
+
+  Future<Either<Failure, void>> _send(Future<void> Function() request) async {
+    try {
+      await request();
+      return const Right(null);
+    } on ServerException catch (e) {
+      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Left(UnexpectedFailure(message: e.toString()));
+    }
+  }
+
+  @override
   Future<Either<Failure, UserEntity>> updateDriverAvailability(bool available) async {
     try {
       final userModel = await remoteDatasource.updateDriverAvailability(available);

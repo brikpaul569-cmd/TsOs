@@ -316,6 +316,12 @@ class _DriverContentState extends State<_DriverContent> {
     }
   }
 
+  Future<void> _openDocuments() async {
+    final auth = context.read<AuthCubit>();
+    await context.push('/documents');
+    if (!auth.isClosed) await auth.refreshUser();
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = context.watch<AuthCubit>().state;
@@ -326,13 +332,27 @@ class _DriverContentState extends State<_DriverContent> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Nobody can be available before being approved.
-        if (user.isApproved)
+        if (user.isApproved) ...[
+          if (user.documentsToResend > 0) ...[
+            AppCard(
+              color: AppColors.accent,
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: const Icon(Icons.description_outlined),
+                title: const Text('Envía otra vez un documento'),
+                subtitle: const Text('Mira cuál y por qué en Mis documentos.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openDocuments,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           _AvailabilityCard(
             isActive: isActive,
             isLoading: _isUpdatingAvailability,
             onChanged: _toggleAvailability,
-          )
-        else
+          ),
+        ] else
           AppCard(
             color: AppColors.accent,
             child: Column(
@@ -340,16 +360,14 @@ class _DriverContentState extends State<_DriverContent> {
               children: [
                 Text('Tu cuenta está en revisión', style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: AppSpacing.xs),
-                const Text('Envía una foto de tu licencia, tu tarjeta de propiedad y tu SOAT. '
-                    'Cuando te aprobemos podrás recibir viajes.'),
+                Text(user.documentsToResend > 0
+                    ? 'Debes enviar otra vez algún documento. Mira cuál y por qué en Mis documentos.'
+                    : 'Envía una foto de tu licencia, tu tarjeta de propiedad y tu SOAT. '
+                        'Cuando te aprobemos podrás recibir viajes.'),
                 const SizedBox(height: AppSpacing.md),
                 AppButton(
                   label: 'Mis documentos',
-                  onPressed: () async {
-                    final auth = context.read<AuthCubit>();
-                    await context.push('/documents');
-                    if (!auth.isClosed) await auth.refreshUser();
-                  },
+                  onPressed: _openDocuments,
                 ),
               ],
             ),

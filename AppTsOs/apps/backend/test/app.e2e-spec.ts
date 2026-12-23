@@ -1232,9 +1232,11 @@ describe('Trasteos API (e2e)', () => {
         expect((await review(admin, { problem: 'UGLY', uploadedAt })).status).toBe(400);
         expect((await review(admin, { problem: 'BLURRY', uploadedAt })).status).toBe(200);
         expect(await problems()).toEqual({ SOAT: 'BLURRY' });
+        expect((await call('GET', '/auth/me', driver)).body.documentsToResend).toBe(1);
 
         expect(await send('SOAT')).toEqual([{ kind: 'SOAT', uploadedAt: expect.any(String) }]);
         expect(await problems()).toEqual({ SOAT: undefined });
+        expect((await call('GET', '/auth/me', driver)).body.documentsToResend).toBe(0);
         // About a photo that is no longer there.
         expect((await review(admin, { problem: 'BLURRY', uploadedAt })).status).toBe(409);
         expect(await problems()).toEqual({ SOAT: undefined });
@@ -1253,7 +1255,7 @@ describe('Trasteos API (e2e)', () => {
       });
 
       it('sends a driver with another vehicle back to review, and frees their bookings', async () => {
-        const vehicle = { plate: ' xyz987 ', brand: 'Kia', model: 'K2700', vehicleType: 'CAMION' };
+        const vehicle = { plate: ' xyz987 ', brand: 'Kia', model: 'K2700', vehicleType: 'CAMION', cargoCapacity: 2700 };
         for (const kind of ['LICENSE', 'SOAT', 'OWNERSHIP_CARD']) await send(kind);
         await approve();
         const trip = await tripWith({ status: 'IN_TRANSIT' });
@@ -1266,7 +1268,7 @@ describe('Trasteos API (e2e)', () => {
         expect((await call('PUT', '/drivers/me/vehicle', driver, vehicle)).status).toBe(200);
         expect(await mine()).toMatchObject({
           vehicle: { plate: 'XYZ987', brand: 'Kia', model: 'K2700' }, vehiclePlate: 'XYZ987', vehicleBrand: 'Kia',
-          vehicleType: 'CAMION', isApproved: false, isActiveDriver: false, available: false,
+          vehicleType: 'CAMION', cargoCapacity: 2700, isApproved: false, isActiveDriver: false, available: false,
         });
         expect(await problems()).toEqual({ LICENSE: undefined, SOAT: 'OTHER_VEHICLE', OWNERSHIP_CARD: 'OTHER_VEHICLE' });
         expect((await call('GET', `/services/${booked}`, client)).body).toMatchObject({ status: 'SCHEDULED', driver: null });
