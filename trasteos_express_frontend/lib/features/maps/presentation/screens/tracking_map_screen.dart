@@ -70,7 +70,7 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                     ? 'Tu conductor no podrá ir. Otro conductor podrá reservar tu trasteo.'
                     : 'Tu conductor no pudo seguir. Ya estamos buscando otro.'),
               ));
-            } else if (state.trip!.myRating == null) {
+            } else if (state.trip!.myRating == null && !state.isAdmin) {
               _askRating(context);
             }
           },
@@ -185,7 +185,7 @@ _PanelAction _closingAction(BuildContext context, TripState state) {
         alternative: leave,
       );
     }
-    if (trip.myRating == null) {
+    if (trip.myRating == null && !state.isAdmin) {
       return _PanelAction(
         label: state.isDriver ? 'Calificar al cliente' : 'Calificar al conductor',
         isLoading: state.isUpdating,
@@ -199,7 +199,6 @@ _PanelAction _closingAction(BuildContext context, TripState state) {
 
 Future<void> _askRating(BuildContext context) async {
   final cubit = context.read<TripCubit>();
-  final messenger = ScaffoldMessenger.of(context);
   final isDriver = cubit.state.isDriver;
   final draft = await showRatingSheet(
     context,
@@ -207,9 +206,8 @@ Future<void> _askRating(BuildContext context) async {
     name: isDriver ? null : cubit.state.trip?.driver?['name']?.toString(),
   );
   if (draft == null || cubit.isClosed) return;
-  if (await cubit.rate(stars: draft.stars, tags: draft.tags, comment: draft.comment)) {
-    messenger.showSnackBar(const SnackBar(content: Text('Gracias por tu calificación')));
-  }
+  // The panel gives the thanks: a message here would cover its button.
+  await cubit.rate(stars: draft.stars, tags: draft.tags, comment: draft.comment);
 }
 
 /// Trips open above the home screen; without it below, go there.
@@ -319,6 +317,7 @@ Future<void> _confirmCancel(BuildContext context, ServiceStatus status) async {
     builder: (context) => AlertDialog(
       title: const Text('¿Cancelar el trasteo?'),
       content: Text(switch (status) {
+        _ when cubit.state.isAdmin => 'El cliente verá el trasteo como cancelado. No se puede deshacer.',
         ServiceStatus.driverAccepted => 'Tu conductor ya va en camino. Le avisaremos que cancelaste.',
         ServiceStatus.driverArrived => 'Tu conductor ya llegó. Le avisaremos que cancelaste.',
         ServiceStatus.scheduled => 'Dejará de estar disponible para los conductores.',

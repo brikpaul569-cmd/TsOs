@@ -316,14 +316,8 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
       final scheduled = _scheduledAt != null;
       if (!scheduled) await _apiClient.dio.post('/services/$serviceId/start-driver-search');
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(scheduled ? 'Tu trasteo quedó programado' : 'Buscando el mejor conductor para ti...'),
-          ),
-        );
-        context.pushReplacement('/tracking/$serviceId');
-      }
+      // That screen says what happens now: a message here would cover its button.
+      if (mounted) context.pushReplacement('/tracking/$serviceId');
     } catch (e) {
       if (!mounted) return;
       setState(() {

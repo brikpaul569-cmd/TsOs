@@ -26,9 +26,9 @@ export class UsersService {
     private configService: ConfigService,
   ) {}
 
-  getPendingDrivers() {
+  listDrivers(isApproved: boolean) {
     return this.userModel
-      .find({ role: UserRole.DRIVER, isApproved: false, deletedAt: null })
+      .find({ role: UserRole.DRIVER, isApproved, deletedAt: null })
       .select('-passwordHash')
       .sort({ createdAt: 1 })
       .lean()

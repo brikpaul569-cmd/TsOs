@@ -209,6 +209,22 @@ describe('Trasteos API (e2e)', () => {
   });
 
   describe('driver approval', () => {
+    it('lists drivers by approval, only for admins', async () => {
+      const ids = async (list: string) => (await call('GET', `/drivers/${list}`, admin)).body.map((d: any) => d._id);
+      expect((await call('GET', '/drivers/approved', driverA)).status).toBe(403);
+      const driver = await register('driver', 'listed@test.co');
+      expect(await ids('pending')).toContain(driver.id);
+      expect(await ids('approved')).not.toContain(driver.id);
+      await call('PATCH', `/drivers/${driver.id}/approval`, admin, { approved: true });
+      expect(await ids('pending')).not.toContain(driver.id);
+      const { body } = await call('GET', '/drivers/approved', admin);
+      const listed = body.find((d: any) => d._id === driver.id);
+      expect(listed.email).toBe('listed@test.co');
+      expect(listed.passwordHash).toBeUndefined();
+      // The next tests count on who is pending.
+      await db.collection('users').deleteOne({ email: 'listed@test.co' });
+    });
+
     it('keeps an unapproved driver offline', async () => {
       expect((await call('PATCH', '/drivers/me/availability', driverA, { available: true })).status).toBe(403);
     });

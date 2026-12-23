@@ -54,4 +54,31 @@ void main() {
     expect(find.widgetWithText(TextField, 'Calle 100, Bogotá'), findsOneWidget);
     expect(find.textContaining('No pudimos ubicar'), findsOneWidget);
   });
+
+  testWidgets('a long address shows its start once chosen', (tester) async {
+    const address = 'Carrera 7 # 60-10, edificio Los Cerros, Chapinero, Bogotá';
+    final datasource = MockMapsDatasource();
+    when(() => datasource.getAutocomplete(any())).thenAnswer((_) async => [
+          {'placeId': 'p', 'mainText': 'Carrera 7', 'description': address},
+        ]);
+    when(() => datasource.getPlaceDetails(any())).thenAnswer((_) async => {
+          'location': {'lat': 4, 'lng': -74},
+        });
+    await tester.pumpWidget(MaterialApp(
+      home: BlocProvider(
+        create: (_) => MapCubit(mapsDatasource: datasource),
+        child: const Scaffold(body: Center(child: SizedBox(width: 280, child: MapSearchBar(hintText: 'Entrega')))),
+      ),
+    ));
+    await tester.enterText(find.byType(TextField), address);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+
+    final field = find.descendant(of: find.byType(TextField), matching: find.byType(Scrollable));
+    final position = tester.state<ScrollableState>(field).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    expect(position.pixels, 0);
+  });
 }

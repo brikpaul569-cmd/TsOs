@@ -43,6 +43,8 @@ class UserEntity extends Equatable {
   /// Si el usuario es conductor.
   bool get isDriver => role == UserRole.driver;
 
+  bool get isAdmin => role == UserRole.admin;
+
   @override
   List<Object?> get props => [
         id,

@@ -78,8 +78,8 @@ void main() {
       create: (_) => sl<AuthCubit>(),
       child: MaterialApp.router(
         routerConfig: GoRouter(routes: [
-          GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
-          GoRoute(path: '/login', builder: (_, __) => const Scaffold(body: Text('Ingreso'))),
+          GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+          GoRoute(path: '/login', builder: (_, _) => const Scaffold(body: Text('Ingreso'))),
         ]),
       ),
     ));

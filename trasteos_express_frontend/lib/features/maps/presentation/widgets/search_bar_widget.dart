@@ -16,16 +16,26 @@ class MapSearchBar extends StatefulWidget {
 
 class _MapSearchBarState extends State<MapSearchBar> {
   final _controller = TextEditingController();
+  final _scroll = ScrollController();
 
   @override
   void dispose() {
     _controller.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// Shows the start of a long address, which tells more than its end.
+  void _write(String address) {
+    _controller.text = address;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    });
   }
 
   Future<void> _select(Map<String, dynamic> item) async {
     final chosen = item['description']?.toString() ?? item['mainText']?.toString() ?? '';
-    _controller.text = chosen;
+    _write(chosen);
     FocusScope.of(context).unfocus();
     final cubit = context.read<MapCubit>();
     final found = await cubit.selectSuggestion(item, isOrigin: widget.isOrigin);
@@ -38,7 +48,7 @@ class _MapSearchBarState extends State<MapSearchBar> {
     if (_controller.text != chosen) return;
     // Show what is really selected, never an address without coordinates.
     final state = cubit.state;
-    _controller.text = (widget.isOrigin ? state.originAddress : state.destinationAddress) ?? '';
+    _write((widget.isOrigin ? state.originAddress : state.destinationAddress) ?? '');
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('No pudimos ubicar esa dirección. Intenta de nuevo.')),
     );
@@ -50,6 +60,7 @@ class _MapSearchBarState extends State<MapSearchBar> {
       children: [
         TextField(
           controller: _controller,
+          scrollController: _scroll,
           onChanged: (val) =>
               context.read<MapCubit>().onSearchTextChanged(val, isOrigin: widget.isOrigin),
           decoration: InputDecoration(

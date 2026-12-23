@@ -1,0 +1,217 @@
+import 'package:flutter/material.dart';
+import '../../../core/config/app_theme.dart';
+import '../../../core/di/injection_container.dart';
+import '../../../core/network/api_error.dart';
+import '../../../core/utils/vehicle_label.dart';
+import '../../../core/widgets/app_badge.dart';
+import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_card.dart';
+import '../data/admin_remote_datasource.dart';
+
+/// Who may drive: the admin approves new drivers and suspends the ones who should not go on.
+class AdminHome extends StatefulWidget {
+  const AdminHome({super.key});
+
+  @override
+  State<AdminHome> createState() => _AdminHomeState();
+}
+
+class _AdminHomeState extends State<AdminHome> {
+  bool _approved = false;
+
+  /// Null while the chosen list loads.
+  List<DriverRecord>? _drivers;
+  String? _error;
+  String? _changing;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final approved = _approved;
+    try {
+      final drivers = await sl<AdminRemoteDatasource>().listDrivers(approved: approved);
+      // They may have switched to the other list meanwhile.
+      if (!mounted || approved != _approved) return;
+      setState(() {
+        _drivers = drivers;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted && approved == _approved) setState(() => _error = apiErrorMessage(e));
+    }
+  }
+
+  void _show(bool approved) {
+    setState(() {
+      _approved = approved;
+      _drivers = null;
+      _error = null;
+    });
+    _load();
+  }
+
+  Future<void> _change(DriverRecord driver) async {
+    final approve = !_approved;
+    final name = driver.user.name;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(approve ? '¿Aprobar a $name?' : '¿Suspender a $name?'),
+        content: Text(approve
+            ? 'Podrá recibir viajes y ver los datos de los clientes que acepte.'
+            : 'Dejará de recibir viajes y se liberarán los que tenga reservados. '
+                'Si tiene un viaje en curso, podrá terminarlo.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Ahora no')),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: approve ? null : TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: Text(approve ? 'Sí, aprobar' : 'Sí, suspender'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _changing = driver.user.id);
+    try {
+      await sl<AdminRemoteDatasource>().setApproval(driver.user.id, approve);
+      messenger.showSnackBar(SnackBar(content: Text(approve ? '$name ya puede conducir' : 'Suspendiste a $name')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(apiErrorMessage(e)), backgroundColor: AppColors.error));
+    }
+    if (!mounted) return;
+    setState(() => _changing = null);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      bottom: false,
+      child: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(AppSpacing.md),
+          children: [
+            Text('Conductores', style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: AppSpacing.md),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Por aprobar')),
+                ButtonSegment(value: true, label: Text('Aprobados')),
+              ],
+              selected: {_approved},
+              showSelectedIcon: false,
+              onSelectionChanged: _changing == null ? (choice) => _show(choice.single) : null,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            ..._content(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _content() {
+    final drivers = _drivers;
+    if (_error != null) {
+      return [
+        Text(_error!, textAlign: TextAlign.center),
+        const SizedBox(height: AppSpacing.md),
+        AppButton.secondary(label: 'Reintentar', onPressed: _load),
+      ];
+    }
+    if (drivers == null) {
+      return const [Center(child: CircularProgressIndicator(color: AppColors.primary))];
+    }
+    if (drivers.isEmpty) {
+      return [
+        const SizedBox(height: AppSpacing.xl),
+        Text(
+          _approved ? 'Aún no has aprobado conductores.' : 'No hay conductores por aprobar. Desliza para actualizar.',
+          textAlign: TextAlign.center,
+        ),
+      ];
+    }
+    return [
+      for (final driver in drivers)
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+          child: _DriverCard(
+            driver: driver,
+            approved: _approved,
+            isChanging: _changing == driver.user.id,
+            onChange: _changing == null ? () => _change(driver) : null,
+          ),
+        ),
+    ];
+  }
+}
+
+class _DriverCard extends StatelessWidget {
+  final DriverRecord driver;
+  final bool approved;
+  final bool isChanging;
+  final VoidCallback? onChange;
+
+  const _DriverCard({
+    required this.driver,
+    required this.approved,
+    required this.isChanging,
+    required this.onChange,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final user = driver.user;
+    final vehicle = [
+      user.vehicle?.plate ?? user.vehiclePlate,
+      user.vehicle?.brand ?? user.vehicleBrand,
+      user.vehicle?.model,
+      vehicleLabel(user.vehicleType),
+    ].nonNulls.join(' · ');
+    final documents = driver.documents.isEmpty ? 'No ha enviado documentos' : driver.documents.join(', ');
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              AppBadge.initial(user.name),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: Text(user.name, style: text.titleMedium)),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          _line(context, Icons.phone_outlined, user.phone),
+          _line(context, Icons.email_outlined, user.email),
+          _line(context, Icons.local_shipping_outlined, vehicle),
+          _line(context, Icons.description_outlined, documents),
+          const SizedBox(height: AppSpacing.md),
+          approved
+              ? AppButton.secondary(label: 'Suspender', isLoading: isChanging, onPressed: onChange)
+              : AppButton(label: 'Aprobar', isLoading: isChanging, onPressed: onChange),
+        ],
+      ),
+    );
+  }
+
+  Widget _line(BuildContext context, IconData icon, String value) => Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.sm),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: AppColors.textSecondary),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(child: Text(value, style: Theme.of(context).textTheme.bodyMedium)),
+          ],
+        ),
+      );
+}

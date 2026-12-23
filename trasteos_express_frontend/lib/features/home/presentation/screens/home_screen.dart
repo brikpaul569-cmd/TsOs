@@ -5,11 +5,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
+import '../../../../core/enums/user_role.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/utils/vehicle_label.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
+import '../../../admin/presentation/admin_home.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
 import '../../../maps/presentation/cubit/map_cubit.dart';
 import '../../../maps/presentation/widgets/home_map_widget.dart';
@@ -84,12 +86,14 @@ class HomeScreen extends StatelessWidget {
               ],
               child: HomeShell(
                 user: user,
-                home: isDriver
-                    ? _DriverHomeScaffold(user: user)
-                    : BlocProvider(
-                        create: (_) => sl<MapCubit>(),
-                        child: _ClientHomeScaffold(user: user),
-                      ),
+                home: switch (user.role) {
+                  UserRole.admin => const AdminHome(),
+                  UserRole.driver => _DriverHomeScaffold(user: user),
+                  UserRole.user => BlocProvider(
+                      create: (_) => sl<MapCubit>(),
+                      child: _ClientHomeScaffold(user: user),
+                    ),
+                },
               ),
             );
           },

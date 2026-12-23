@@ -15,6 +15,9 @@ class TripState {
 
   /// True when the signed-in user is the driver of this trip.
   final bool isDriver;
+
+  /// True for an admin, who watches a trip that is not theirs.
+  final bool isAdmin;
   final bool isUpdating;
   final String? error;
 
@@ -22,6 +25,7 @@ class TripState {
     this.trip,
     this.driverLocation,
     this.isDriver = false,
+    this.isAdmin = false,
     this.isUpdating = false,
     this.error,
   });
@@ -38,6 +42,7 @@ class TripState {
         trip: trip ?? this.trip,
         driverLocation: driverLocation ?? this.driverLocation,
         isDriver: isDriver ?? this.isDriver,
+        isAdmin: isAdmin,
         isUpdating: isUpdating ?? this.isUpdating,
         error: error,
       );
@@ -83,11 +88,13 @@ class TripCubit extends Cubit<TripState> {
       // An event arrived meanwhile and this snapshot may predate it.
       if (events != _events) return load();
       final userId = user.fold((_) => null, (u) => u.id);
+      final isAdmin = user.fold((_) => false, (u) => u.isAdmin);
       emit(TripState(
         trip: trip,
         // Without a driver, the last position belongs to one who left.
         driverLocation: trip.driverId == null ? null : state.driverLocation,
         isDriver: userId != null && userId == trip.driverId,
+        isAdmin: isAdmin,
         isUpdating: state.isUpdating,
       ));
     } catch (e) {
@@ -104,8 +111,13 @@ class TripCubit extends Cubit<TripState> {
     await _change(next, () => datasource.updateStatus(serviceId, next));
   }
 
-  /// Ends the trip at the client's request. The server decides if it is still in time.
-  Future<void> cancel() => _change(ServiceStatus.cancelled, () => datasource.cancel(serviceId));
+  /// Ends the trip for its client, or as an admin. The server decides if it is still in time.
+  Future<void> cancel() => _change(
+        ServiceStatus.cancelled,
+        () => state.isAdmin
+            ? datasource.updateStatus(serviceId, ServiceStatus.cancelled)
+            : datasource.cancel(serviceId),
+      );
 
   /// The driver cannot make a booked move. True if it is no longer theirs.
   Future<bool> giveBack() => _submit(() => datasource.giveBack(serviceId));

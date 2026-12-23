@@ -32,7 +32,14 @@ export class UsersController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Listar conductores pendientes de aprobación' })
   getPending() {
-    return this.usersService.getPendingDrivers();
+    return this.usersService.listDrivers(false);
+  }
+
+  @Get('approved')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Listar conductores aprobados' })
+  getApproved() {
+    return this.usersService.listDrivers(true);
   }
 
   @Patch(':id/approval')

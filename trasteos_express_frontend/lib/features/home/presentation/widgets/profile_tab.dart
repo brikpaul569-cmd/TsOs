@@ -98,22 +98,24 @@ class _ProfileTabState extends State<ProfileTab> {
                       children: [
                         Text(user.name, style: text.titleLarge),
                         Text(
-                          user.isDriver ? 'Conductor' : 'Cliente',
+                          user.isAdmin ? 'Administrador' : user.isDriver ? 'Conductor' : 'Cliente',
                           style: text.bodyMedium?.copyWith(color: AppColors.textPrimary),
                         ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Row(
-                          children: [
-                            const Icon(Icons.star_rounded, size: 20, color: AppColors.primary),
-                            const SizedBox(width: AppSpacing.xs),
-                            Flexible(
-                              child: Text(
-                                rating > 0 ? '${rating.toStringAsFixed(1)} de 5' : 'Aún sin calificaciones',
-                                style: text.titleSmall,
+                        if (!user.isAdmin) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Row(
+                            children: [
+                              const Icon(Icons.star_rounded, size: 20, color: AppColors.primary),
+                              const SizedBox(width: AppSpacing.xs),
+                              Flexible(
+                                child: Text(
+                                  rating > 0 ? '${rating.toStringAsFixed(1)} de 5' : 'Aún sin calificaciones',
+                                  style: text.titleSmall,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -155,36 +157,42 @@ class _ProfileTabState extends State<ProfileTab> {
                 ],
               ),
             ),
-            const SizedBox(height: AppSpacing.lg),
-            Text('Ayuda', style: text.titleLarge),
-            const SizedBox(height: AppSpacing.sm),
-            AppCard(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              child: Column(
-                children: [
-                  for (final (question, answer) in user.isDriver ? _driverHelp : _clientHelp)
-                    ExpansionTile(
-                      shape: const Border(),
-                      title: Text(question, style: text.titleSmall),
-                      childrenPadding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.md),
-                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                      children: [Text(answer, style: text.bodyMedium)],
-                    ),
-                ],
+            // The help is about asking for trips or making them.
+            if (!user.isAdmin) ...[
+              const SizedBox(height: AppSpacing.lg),
+              Text('Ayuda', style: text.titleLarge),
+              const SizedBox(height: AppSpacing.sm),
+              AppCard(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Column(
+                  children: [
+                    for (final (question, answer) in user.isDriver ? _driverHelp : _clientHelp)
+                      ExpansionTile(
+                        shape: const Border(),
+                        title: Text(question, style: text.titleSmall),
+                        childrenPadding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.md),
+                        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                        children: [Text(answer, style: text.bodyMedium)],
+                      ),
+                  ],
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: AppSpacing.lg),
             AppButton.secondary(
               label: 'Cerrar sesión',
               icon: Icons.logout,
               onPressed: () => context.read<AuthCubit>().logout(),
             ),
-            const SizedBox(height: AppSpacing.sm),
-            TextButton(
-              onPressed: () => showDeleteAccountSheet(context, isDriver: user.isDriver),
-              style: TextButton.styleFrom(foregroundColor: AppColors.error),
-              child: const Text('Eliminar cuenta'),
-            ),
+            // The server does not allow it for admins.
+            if (!user.isAdmin) ...[
+              const SizedBox(height: AppSpacing.sm),
+              TextButton(
+                onPressed: () => showDeleteAccountSheet(context, isDriver: user.isDriver),
+                style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                child: const Text('Eliminar cuenta'),
+              ),
+            ],
           ],
         ),
       ),
