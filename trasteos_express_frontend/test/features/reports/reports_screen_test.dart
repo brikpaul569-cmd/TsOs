@@ -25,7 +25,7 @@ void main() {
     final reports = MockReports();
     sl.registerSingleton<ReportsRemoteDatasource>(reports);
     when(() => reports.listOpen()).thenAnswer((_) async => [report]);
-    when(() => reports.resolve('r1')).thenAnswer((_) async => throw Exception('offline'));
+    when(() => reports.resolve(report)).thenAnswer((_) async => throw Exception('offline'));
     await tester.pumpWidget(const MaterialApp(home: ReportsScreen()));
     await tester.pumpAndSettle();
     expect(find.text('Daños o cosas perdidas'), findsOneWidget);
@@ -46,7 +46,7 @@ void main() {
     await resolve();
     expect(find.text('Daños o cosas perdidas'), findsOneWidget);
 
-    when(() => reports.resolve('r1')).thenAnswer((_) async {});
+    when(() => reports.resolve(report)).thenAnswer((_) async {});
     when(() => reports.listOpen()).thenAnswer((_) async => []);
     ScaffoldMessenger.of(tester.element(find.byType(ListView))).clearSnackBars();
     await tester.pumpAndSettle();

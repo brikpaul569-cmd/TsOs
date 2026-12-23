@@ -1252,11 +1252,12 @@ export class ServicesService implements OnModuleInit {
   }
 
   /** Approving enables the driver; revoking also takes them off the market. */
-  async setDriverApproval(driverId: string, approved: boolean) {
+  async setDriverApproval(driverId: string, approved: boolean, seenPlate?: string) {
+    const driver = { _id: driverId, role: UserRole.DRIVER, deletedAt: null };
     const updated = Types.ObjectId.isValid(driverId)
       ? await this.userModel
         .findOneAndUpdate(
-          { _id: driverId, role: UserRole.DRIVER, deletedAt: null },
+          { ...driver, ...(approved && seenPlate ? { vehiclePlate: seenPlate } : {}) },
           { $set: { isApproved: approved, isActiveDriver: approved, ...(approved ? { approvedAt: new Date() } : { available: false }) } },
           { new: true },
         )
@@ -1265,6 +1266,9 @@ export class ServicesService implements OnModuleInit {
         .exec()
       : null;
     if (!updated) {
+      if (seenPlate && Types.ObjectId.isValid(driverId) && await this.userModel.exists(driver)) {
+        throw new ConflictException('El conductor cambió de vehículo. Actualiza la lista para revisarlo');
+      }
       throw new NotFoundException(`Driver with id ${driverId} not found`);
     }
     if (!approved) {
@@ -1282,22 +1286,33 @@ export class ServicesService implements OnModuleInit {
     const vehicle = { plate: dto.plate.trim().toUpperCase(), brand: dto.brand.trim(), model: dto.model.trim() };
     const { matchedCount } = await this.userModel.updateOne(
       { _id: driverId, role: UserRole.DRIVER, deletedAt: null, ...this.notReserved() },
-      {
+      // One update: the documents of the old vehicle must never look good for the new one.
+      [{
         $set: {
-          vehicle, vehicleType, vehiclePlate: vehicle.plate, vehicleBrand: vehicle.brand,
+          vehicle: { $literal: vehicle }, vehicleType,
+          vehiclePlate: { $literal: vehicle.plate }, vehicleBrand: { $literal: vehicle.brand },
           ...(cargoCapacity ? { cargoCapacity } : {}),
           isApproved: false, isActiveDriver: false, available: false,
+          documents: {
+            $map: {
+              input: { $ifNull: ['$documents', []] },
+              as: 'document',
+              in: {
+                $cond: [
+                  { $in: ['$$document.kind', [DocumentKind.OWNERSHIP_CARD, DocumentKind.SOAT]] },
+                  { $mergeObjects: ['$$document', { problem: DocumentProblem.OTHER_VEHICLE }] },
+                  '$$document',
+                ],
+              },
+            },
+          },
         },
-      },
+      }],
+      { updatePipeline: true },
     ).exec();
     if (!matchedCount) {
       throw new ConflictException('Estás tomando un trasteo en este momento. Intenta de nuevo en un minuto.');
     }
-    await this.userModel.updateOne(
-      { _id: driverId, 'documents.0': { $exists: true } },
-      { $set: { 'documents.$[old].problem': DocumentProblem.OTHER_VEHICLE } },
-      { arrayFilters: [{ 'old.kind': { $in: [DocumentKind.OWNERSHIP_CARD, DocumentKind.SOAT] } }] },
-    ).exec();
     await this.syncDriverAvailability(driverId, false);
     await this.releaseAllBookings(driverId);
     return { vehicle, vehicleType, isApproved: false };

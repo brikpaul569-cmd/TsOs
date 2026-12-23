@@ -23,7 +23,7 @@ export class ReportsController {
 
   @Patch(':id')
   @ApiOperation({ summary: 'Marcar un problema como resuelto' })
-  resolve(@Param('id') id: string, @Body() _dto: ResolveReportDto) {
-    return this.reportsService.resolve(id);
+  resolve(@Param('id') id: string, @Body() { reportedAt }: ResolveReportDto) {
+    return this.reportsService.resolve(id, reportedAt);
   }
 }

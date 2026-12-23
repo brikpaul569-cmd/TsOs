@@ -225,3 +225,5 @@ export const ServiceSchema = SchemaFactory.createForClass(Service);
 ServiceSchema.index({ origin: '2dsphere' });
 // Open list, overlap checks and the job that launches due searches.
 ServiceSchema.index({ status: 1, scheduledAt: 1 });
+// The daily limits count what a driver left.
+ServiceSchema.index({ 'bookingReturns.driverId': 1 }, { sparse: true });

@@ -1274,6 +1274,13 @@ describe('Trasteos API (e2e)', () => {
         expect((await call('GET', `/services/${booked}`, client)).body).toMatchObject({ status: 'SCHEDULED', driver: null });
         await call('POST', `/services/${booked}/cancel`, client);
 
+        // The admin was looking at the previous vehicle.
+        const approval = (vehiclePlate: string) =>
+          call('PATCH', `/drivers/${driver.id}/approval`, admin, { approved: true, vehiclePlate });
+        expect((await approval('ABC123')).status).toBe(409);
+        expect((await mine()).isApproved).toBe(false);
+        expect((await approval('XYZ987')).status).toBe(200);
+
         // The only way: otherwise an approved driver could take trips for a vehicle nobody checked.
         expect((await call('PUT', '/drivers/me', driver, { vehicleType: 'FURGON' })).status).toBe(400);
         expect((await call('PUT', '/drivers/me', driver, { vehiclePlate: 'AAA111' })).status).toBe(400);
@@ -1304,9 +1311,19 @@ describe('Trasteos API (e2e)', () => {
           expect((await call('GET', '/reports', session)).status).toBe(403);
           expect((await call('PATCH', `/reports/${list[0]._id}`, session, { resolved: true })).status).toBe(403);
         }
-        expect((await call('PATCH', `/reports/${list[0]._id}`, admin, { resolved: true })).status).toBe(200);
+        const [{ _id: first, reportedAt }] = list;
+        const resolve = (at: string) => call('PATCH', `/reports/${first}`, admin, { resolved: true, reportedAt: at });
+        expect((await call('PATCH', `/reports/${first}`, admin, { resolved: true })).status).toBe(400);
+        // They wrote again after the admin loaded the list.
+        await new Promise((r) => setTimeout(r, 5));
+        await report(id, client, { reason: 'DAMAGED_ITEMS', details: 'Y la estufa' });
+        expect((await resolve(reportedAt)).status).toBe(409);
+        const latest = (await open()).find((r: any) => r._id === first);
+        expect(latest.details).toBe('Y la estufa');
+        expect((await resolve(latest.reportedAt)).status).toBe(200);
+        expect((await resolve(latest.reportedAt)).status).toBe(200);
         expect((await open()).map((r: any) => r.reason)).toEqual(['NOT_PAID']);
-        expect((await call('PATCH', '/reports/nope', admin, { resolved: true })).status).toBe(404);
+        expect((await call('PATCH', '/reports/nope', admin, { resolved: true, reportedAt })).status).toBe(404);
 
         // Something new about the same trip opens it again instead of adding another.
         expect((await report(id, client, { reason: 'EXTRA_CHARGE' })).status).toBe(200);

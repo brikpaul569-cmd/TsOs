@@ -121,7 +121,7 @@ class _AdminHomeState extends State<AdminHome> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _changing = driver.user.id);
     try {
-      await sl<AdminRemoteDatasource>().setApproval(driver.user.id, approve);
+      await sl<AdminRemoteDatasource>().setApproval(driver.user.id, approve, seenPlate: driver.user.vehiclePlate);
       messenger.showSnackBar(SnackBar(content: Text(approve ? '$name ya puede conducir' : 'Suspendiste a $name')));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(apiErrorMessage(e)), backgroundColor: AppColors.error));

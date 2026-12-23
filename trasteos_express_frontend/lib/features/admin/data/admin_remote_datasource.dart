@@ -46,6 +46,7 @@ class AdminRemoteDatasource {
         .toList();
   }
 
-  Future<void> setApproval(String driverId, bool approved) =>
-      apiClient.dio.patch('/drivers/$driverId/approval', data: {'approved': approved});
+  /// The server refuses to approve if the driver changed to another vehicle than the one seen.
+  Future<void> setApproval(String driverId, bool approved, {String? seenPlate}) =>
+      apiClient.dio.patch('/drivers/$driverId/approval', data: {'approved': approved, if (seenPlate != null) 'vehiclePlate': seenPlate});
 }

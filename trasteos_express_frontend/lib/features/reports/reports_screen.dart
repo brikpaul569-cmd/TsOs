@@ -58,7 +58,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _resolving = report.id);
     try {
-      await sl<ReportsRemoteDatasource>().resolve(report.id);
+      await sl<ReportsRemoteDatasource>().resolve(report);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(apiErrorMessage(e)), backgroundColor: AppColors.error));
     }

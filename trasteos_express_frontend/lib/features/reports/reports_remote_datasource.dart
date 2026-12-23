@@ -14,5 +14,9 @@ class ReportsRemoteDatasource {
         .toList();
   }
 
-  Future<void> resolve(String id) => apiClient.dio.patch('/reports/$id', data: {'resolved': true});
+  /// The server refuses if they wrote something new after the list was loaded.
+  Future<void> resolve(Report seen) => apiClient.dio.patch('/reports/${seen.id}', data: {
+        'resolved': true,
+        'reportedAt': seen.reportedAt.toUtc().toIso8601String(),
+      });
 }

@@ -17,6 +17,7 @@ DriverRecord driver(String id, String name, {List<String> documents = const [], 
       'phone': '+573001112233',
       'role': 'DRIVER',
       'vehicle': {'plate': 'ABC123', 'brand': 'Chevrolet', 'model': 'NHR'},
+      'vehiclePlate': 'ABC123',
       'vehicleType': 'CAMIONETA',
       'approvedAt': approvedAt,
       'documents': [for (final kind in documents) {'kind': kind, 'uploadedAt': '2026-12-22T15:00:00Z'}],
@@ -51,7 +52,7 @@ void main() {
   testWidgets('approves a driver only after confirming', (tester) async {
     when(() => datasource.listDrivers(approved: false))
         .thenAnswer((_) async => [driver('d1', 'Luis Mora', documents: ['LICENSE', 'SOAT'])]);
-    when(() => datasource.setApproval('d1', true)).thenAnswer((_) async {});
+    when(() => datasource.setApproval('d1', true, seenPlate: 'ABC123')).thenAnswer((_) async {});
     await show(tester);
     expect(find.text('ABC123 · Chevrolet · NHR · Camioneta'), findsOneWidget);
     expect(find.text('Enviado el 22 dic 2026'), findsNWidgets(2));
@@ -61,12 +62,12 @@ void main() {
     await tap(tester, 'Aprobar');
     expect(find.textContaining('Todavía no ha enviado: Tarjeta de propiedad.'), findsOneWidget);
     await tap(tester, 'Ahora no');
-    verifyNever(() => datasource.setApproval(any(), any()));
+    verifyNever(() => datasource.setApproval(any(), any(), seenPlate: any(named: 'seenPlate')));
 
     when(() => datasource.listDrivers(approved: false)).thenAnswer((_) async => []);
     await tap(tester, 'Aprobar');
     await tap(tester, 'Sí, aprobar');
-    verify(() => datasource.setApproval('d1', true)).called(1);
+    verify(() => datasource.setApproval('d1', true, seenPlate: 'ABC123')).called(1);
     expect(find.text('Luis Mora'), findsNothing);
     expect(find.text('Luis Mora ya puede conducir'), findsOneWidget);
   });
@@ -74,13 +75,13 @@ void main() {
   testWidgets('suspends an approved driver, and keeps them listed if it fails', (tester) async {
     when(() => datasource.listDrivers(approved: false)).thenAnswer((_) async => []);
     when(() => datasource.listDrivers(approved: true)).thenAnswer((_) async => [driver('d1', 'Luis Mora')]);
-    when(() => datasource.setApproval('d1', false)).thenAnswer((_) async => throw Exception('offline'));
+    when(() => datasource.setApproval('d1', false, seenPlate: 'ABC123')).thenAnswer((_) async => throw Exception('offline'));
     await show(tester);
     await tap(tester, 'Aprobados');
     expect(find.text('No lo ha enviado'), findsNWidgets(3));
     await tap(tester, 'Suspender');
     await tap(tester, 'Sí, suspender');
-    verify(() => datasource.setApproval('d1', false)).called(1);
+    verify(() => datasource.setApproval('d1', false, seenPlate: 'ABC123')).called(1);
     expect(find.text('Luis Mora'), findsOneWidget);
     expect(find.text('Suspendiste a Luis Mora'), findsNothing);
   });

@@ -62,7 +62,7 @@ Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOA
 | `PUT /drivers/me/documents/:kind` | Conductor | Envía la foto (`file`, JPG o PNG, máximo 10 MB) de `LICENSE`, `OWNERSHIP_CARD` o `SOAT`. Reemplaza la anterior |
 | `GET /drivers/:id/documents/:kind` | Admin | La foto enviada. 404 si no existe |
 | `PATCH /drivers/:id/documents/:kind` | Admin | Pide otra foto: `problem` (`BLURRY`, `EXPIRED`, `WRONG_DOCUMENT`, `DATA_MISMATCH`) y el `uploadedAt` de la que se revisó. 409 si el conductor ya la cambió |
-| `PATCH /drivers/:id/approval` | Admin | Aprueba o revoca. Revocar lo retira de la búsqueda |
+| `PATCH /drivers/:id/approval` | Admin | Aprueba o revoca. Con `vehiclePlate`, responde 409 si el conductor ya cambió a otro vehículo que el que se revisó. Revocar lo retira de la búsqueda |
 
 El primer administrador se crea en el servidor, desde `AppTsOs/apps/backend`:
 
@@ -76,7 +76,7 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='<12 o más caracteres>' npm run cr
 |---|---|---|
 | `POST /services/:id/report` | Cliente o conductor del trasteo | `reason` y `details` opcional (500). Repetirlo reemplaza el anterior y lo vuelve a abrir. 409 si aún no tiene conductor |
 | `GET /reports` | Admin | Los que faltan por resolver, con los datos de contacto de las dos partes |
-| `PATCH /reports/:id` | Admin | `{ "resolved": true }` |
+| `PATCH /reports/:id` | Admin | `{ "resolved": true, "reportedAt": … }`, el del reporte que se vio. 409 si escribieron algo nuevo |
 
 ## WebSocket
 

@@ -88,3 +88,5 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Assumptions: every reason but those that end the trip counts for the limit; a document sent back does not suspend an approved driver.
 - Not covered: the location on a real phone with the screen off; on Android 13 and later its notice may be hidden, because the app does not ask for the notifications permission; a report does not alert the admin outside the app.
 - Risk: item 2 (who may drive) and item 3 (`PUT /drivers/me` accepts fewer fields).
+- Review: c7ee043..d8602f2 did not fit the reviewer budget, so nothing ran. The server part alone, 2d87a7c..e9e057d (risk, resilience, reliability), was approved with no blockers and acknowledged; the app part and T13 were not reviewed. Fixed test-first (3 seen failing) in the commit that adds this line: resolving a report and approving a driver only apply to what the admin saw, the old vehicle's documents are flagged in the same update as the change, and the limits have an index. Accepted: the admin sees at most the 100 oldest open reports.
+- Risk: item 2 (who may drive).

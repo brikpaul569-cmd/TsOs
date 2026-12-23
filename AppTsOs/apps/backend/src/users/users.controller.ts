@@ -48,7 +48,7 @@ export class UsersController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Aprobar o revocar a un conductor' })
   setApproval(@Param('id') id: string, @Body() dto: UpdateApprovalDto) {
-    return this.servicesService.setDriverApproval(id, dto.approved);
+    return this.servicesService.setDriverApproval(id, dto.approved, dto.vehiclePlate);
   }
 
   @Get(':id/documents/:kind')

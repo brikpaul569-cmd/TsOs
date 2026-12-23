@@ -79,11 +79,16 @@ export class ReportsService {
     });
   }
 
-  async resolve(id: string) {
+  /** `reportedAt` tells which report was seen: a newer one replaces it under the same id. */
+  async resolve(id: string, reportedAt: Date) {
     const found = Types.ObjectId.isValid(id)
       && await this.reportModel.exists({ _id: id });
     if (!found) throw new NotFoundException('Report not found');
-    await this.reportModel.updateOne({ _id: id, resolvedAt: null }, { $set: { resolvedAt: new Date() } }).exec();
+    const { matchedCount } = await this.reportModel
+      .updateOne({ _id: id, reportedAt }, { $set: { resolvedAt: new Date() } }).exec();
+    if (!matchedCount) {
+      throw new ConflictException('Escribieron algo nuevo en este reporte. Actualiza la lista para verlo');
+    }
     return { resolved: true };
   }
 
