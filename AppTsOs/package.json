@@ -10,7 +10,8 @@
   "scripts": {
     "build:shared": "npm run build -w @trasteos/shared",
     "build:backend": "npm run build -w @trasteos/backend",
-    "start:backend": "npm run start:dev -w @trasteos/backend"
+    "start:backend": "npm run start:dev -w @trasteos/backend",
+    "test:app": "npm run build:shared && npm run build:backend && node apps/backend/test/run-app-test.js"
   },
   "devDependencies": {
     "typescript": "^5.0.0"

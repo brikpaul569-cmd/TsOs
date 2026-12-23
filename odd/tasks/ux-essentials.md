@@ -14,6 +14,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S8** (user, 2026-12-22): "puedes basarte en el flujo de uber masomenos ?", in answer to: payment method (cash, Nequi or Daviplata, chosen by the client, seen by the driver before accepting, receipt confirmed by the driver; paid directly between them), driver cancellation with a reason while the app looks for another driver, and mutual rating with stars and an optional comment. Assumptions: a no-show or a move that is not as described ends the trip; a vehicle or personal problem also takes the driver offline; rating can be skipped and is not editable.
 - **S9** (user, 2026-12-22): "si dale", in answer to: clean up the end of the trip (it said completed three times), make the plate stand out on the driver card, shorten the request summary with the price detail folded, and complete the profile. Photos, welcome screen and dark mode are left for later; account deletion is its own task.
 - **S10** (user, 2026-12-22): "si", in answer to: "Al eliminarla, borraría nombre, correo, teléfono y documentos, y conservaría los viajes sin esos datos para no dañar el historial de la otra persona. No se podría eliminar con un viaje en curso. ¿La construyo con esas reglas?" Assumptions: it asks for the password; pending requests are cancelled and booked moves return to the list; past trips keep only the area; stars stay but comments go; admins cannot delete themselves from the app.
+- **S11** (user, 2026-12-22): "no podemos hacer esa prueba automatica desde aca desde mi maquina? y si es necesario crear la pantalla de admin y demas ?"
 
 ## Tasks
 
@@ -29,6 +30,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T8 | S8 | inline | done, in the commit that adds this line: app payment choice, end of trip, driver cancellation, rating |
 | T9 | S9 | inline | done, in the commit that adds this line: end of trip, driver card, request summary, profile with rating, vehicle and help |
 | T10 | S10 | inline | done, in the commits that add this line: account deletion in the backend and the app |
+| T11 | S11 | inline | done, in the commits that add this line: admin panel in the app, automatic full-trip test |
 
 Later phases, each to be agreed before it starts: push notifications (needs Firebase); password recovery and legal pages.
 
@@ -64,3 +66,7 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Risk: items 1 and 2 (deletes personal data for good; changes how sessions are checked).
 - Review of af222da..4ea9e04 (risk, resilience, reliability): approved with no blockers and acknowledged. Four warnings reproduced and fixed test-first in the commit that adds this line: a guessable replacement email, failing deletions holding back the rest, comments written after the deletion, and a trip left behind by a failed request. S3 deletion now has unit tests with a stubbed client. Not applicable: a trip started while the account closes, since the driver is reserved first. 40 unit and 92 e2e tests pass.
 - Risk: item 1 (what a deletion erases, and its retries).
+- T11 on `feat/admin-panel`: admins approve and suspend drivers and cancel trips from the app. `npm run test:app` (from `AppTsOs`) runs the real app against the real server with a temporary database; only the map drawing, GPS and address search are replaced. The other side of each trip acts through the API, so two physical phones are still untested.
+- The full-trip test found two defects, now fixed: messages covered the button below them after requesting and after rating. Its screenshots showed a third, also fixed: a chosen address showed its end instead of its start (test seen failing first). GREEN: 40 unit, 93 e2e, 90 Flutter tests and the full trip; analyzer and tsc clean.
+- Not covered: drivers cannot send documents from the app, and admins only see the names of those stored.
+- Risk: none (`GET /drivers/approved` is new and only for admins; existing routes keep their behavior).

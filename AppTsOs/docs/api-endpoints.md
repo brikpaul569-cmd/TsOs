@@ -56,6 +56,7 @@ Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOA
 |---|---|---|
 | `PATCH /drivers/me/availability` | Conductor | 403 si no está aprobado; 409 si tiene un viaje activo |
 | `GET /drivers/pending` | Admin | Conductores por aprobar |
+| `GET /drivers/approved` | Admin | Conductores aprobados |
 | `PATCH /drivers/:id/approval` | Admin | Aprueba o revoca. Revocar lo retira de la búsqueda |
 
 El primer administrador se crea en el servidor, desde `AppTsOs/apps/backend`:
@@ -71,3 +72,13 @@ La conexión exige el JWT en `auth.token`. El cliente se une con `joinService` (
 - Sala del servicio: `serviceUpdated`, `driverAssigned`, `driverAccepted`, `driverArrived`, `loadingStarted`, `inTransit`, `unloadingStarted`, `serviceCompleted`, `driverLocation` (incluye `serviceId`), `service:batchExpanded`, `service:noDriversAvailable`, `service:canceledByTimeout`.
 - `serviceUpdated` incluye en `event` lo que pasó: `driverCancelled`, `cancelledByDriver`, `paymentReceived`, `bookingReturned`.
 - Sala del conductor: `serviceUpdated` con `event: cancelledByClient` si el cliente cancela, `driver:offerReceived`, `driver:offerExpired`, `driver:offerTaken`, `driver:availabilityChanged`.
+
+## Prueba automática del viaje completo
+
+Desde `AppTsOs`:
+
+```
+npm run test:app
+```
+
+Usa las pantallas reales de la app y este servidor, con una base de datos temporal en el puerto 3100. No toca la base configurada en `.env`. Tarda unos tres minutos y necesita Flutter instalado.
