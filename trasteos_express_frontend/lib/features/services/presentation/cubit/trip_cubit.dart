@@ -1,18 +1,32 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:geolocator/geolocator.dart' show Geolocator;
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../../core/enums/driver_cancel_reason.dart';
 import '../../../../core/enums/service_status.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../auth/domain/usecases/get_cached_user_usecase.dart';
+import '../../../maps/data/datasources/maps_remote_datasource.dart';
 import '../../../reports/report.dart';
 import '../../../socket/data/socket_service.dart';
 import '../../data/services_remote_datasource.dart';
 import '../../data/trip.dart';
 
+/// One driver going to one place.
+typedef Leg = (String? driverId, ServiceStatus status);
+typedef Arrival = ({Leg leg, DateTime at});
+
+Leg? legOf(Trip? trip) => switch (trip?.status) {
+      ServiceStatus.driverAccepted || ServiceStatus.inTransit => (trip!.driverId, trip.status),
+      _ => null,
+    };
+
 class TripState {
   final Trip? trip;
   final LatLng? driverLocation;
+
+  /// When the driver should reach the place they are heading to. Only estimated for the client.
+  final Arrival? arrival;
 
   /// True when the signed-in user is the driver of this trip.
   final bool isDriver;
@@ -25,16 +39,21 @@ class TripState {
   const TripState({
     this.trip,
     this.driverLocation,
+    this.arrival,
     this.isDriver = false,
     this.isAdmin = false,
     this.isUpdating = false,
     this.error,
   });
 
+  /// Null once the driver heads somewhere else.
+  DateTime? get arrivesAt => arrival != null && arrival!.leg == legOf(trip) ? arrival!.at : null;
+
   /// [error] is not carried over: every change clears it unless it is set again.
   TripState copyWith({
     Trip? trip,
     LatLng? driverLocation,
+    Arrival? arrival,
     bool? isDriver,
     bool? isUpdating,
     String? error,
@@ -42,6 +61,7 @@ class TripState {
       TripState(
         trip: trip ?? this.trip,
         driverLocation: driverLocation ?? this.driverLocation,
+        arrival: arrival ?? this.arrival,
         isDriver: isDriver ?? this.isDriver,
         isAdmin: isAdmin,
         isUpdating: isUpdating ?? this.isUpdating,
@@ -52,7 +72,12 @@ class TripState {
 /// Live state of one service: loaded over HTTP, then kept current by socket events.
 class TripCubit extends Cubit<TripState> {
   final String serviceId;
+  /// Google charges for every route, and between two the remaining time counts down by itself.
+  static const _estimateEvery = Duration(minutes: 4);
+
   final ServicesRemoteDatasource datasource;
+  final MapsRemoteDatasource maps;
+  (Leg, DateTime)? _lastEstimate;
   final GetCachedUserUseCase getCachedUser;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
 
@@ -64,6 +89,7 @@ class TripCubit extends Cubit<TripState> {
   TripCubit({
     required this.serviceId,
     required this.datasource,
+    required this.maps,
     required this.getCachedUser,
     required SocketService socketService,
   }) : super(const TripState()) {
@@ -94,6 +120,7 @@ class TripCubit extends Cubit<TripState> {
         trip: trip,
         // Without a driver, the last position belongs to one who left.
         driverLocation: trip.driverId == null ? null : state.driverLocation,
+        arrival: state.arrival,
         isDriver: userId != null && userId == trip.driverId,
         isAdmin: isAdmin,
         isUpdating: state.isUpdating,
@@ -122,6 +149,9 @@ class TripCubit extends Cubit<TripState> {
 
   /// The driver cannot make a booked move. True if it is no longer theirs.
   Future<bool> giveBack() => _submit(() => datasource.giveBack(serviceId));
+
+  /// After nobody took it: right away, or for a later date.
+  Future<void> searchAgain({DateTime? at}) => _submit(() => datasource.retry(serviceId, at: at), reload: true);
 
   /// The driver leaves a trip that has not been loaded. True if it is no longer theirs.
   Future<bool> cancelAsDriver(DriverCancelReason reason) =>
@@ -213,8 +243,32 @@ class TripCubit extends Cubit<TripState> {
   void _onDriverLocation(Map<String, dynamic> event) {
     if (event['serviceId'] != serviceId) return;
     final location = parsePoint(event['coordinates']);
-    if (location != null) emit(state.copyWith(driverLocation: location));
+    if (location == null) return;
+    emit(state.copyWith(driverLocation: location));
+    _estimateArrival(location);
   }
+
+  Future<void> _estimateArrival(LatLng from) async {
+    final trip = state.trip;
+    final leg = legOf(trip);
+    if (leg == null || state.isDriver) return;
+    if (_lastEstimate case (final last, final at)
+        when last == leg && DateTime.now().difference(at) < _estimateEvery) {
+      return;
+    }
+    _lastEstimate = (leg, DateTime.now());
+    final to = trip!.status == ServiceStatus.inTransit ? trip.destination : trip.origin;
+    final route = await maps
+        .getDirections(from.latitude, from.longitude, to.latitude, to.longitude)
+        .catchError((Object _) => null);
+    if (isClosed || legOf(state.trip) != leg) return;
+    final minutes = route?['estimatedMinutes'] as num? ?? _roughMinutes(from, to);
+    emit(state.copyWith(arrival: (leg: leg, at: DateTime.now().add(Duration(seconds: (minutes * 60).round())))));
+  }
+
+  /// Streets are about a third longer than the straight line, at 25 km/h in the city.
+  static double _roughMinutes(LatLng from, LatLng to) =>
+      Geolocator.distanceBetween(from.latitude, from.longitude, to.latitude, to.longitude) / 1000 * 1.35 / 25 * 60;
 
   @override
   Future<void> close() async {

@@ -11,10 +11,12 @@ import '../../features/maps/presentation/screens/tracking_map_screen.dart';
 import '../../features/services/presentation/screens/request_service_screen.dart';
 import '../../features/services/presentation/screens/driver_offer_screen.dart';
 import '../../features/services/presentation/screens/open_moves_screen.dart';
+import '../../features/welcome/welcome_screen.dart';
 
 /// Enrutador declarativo de la aplicación con [GoRouter].
 ///
 /// Define las rutas principales:
+/// - `/welcome` → qué hace la app, solo la primera vez
 /// - `/login`  → pantalla de inicio de sesión
 /// - `/register` → registro de nuevo usuario
 /// - `/home`  → pantalla principal post-login
@@ -25,9 +27,14 @@ abstract final class AppRouter {
 
   static final GoRouter router = GoRouter(
     observers: [routeObserver],
-    initialLocation: '/login',
+    initialLocation: '/welcome',
     debugLogDiagnostics: kDebugMode,
     routes: [
+      GoRoute(
+        path: '/welcome',
+        name: 'welcome',
+        builder: (context, state) => const WelcomeScreen(),
+      ),
       GoRoute(
         path: '/login',
         name: 'login',

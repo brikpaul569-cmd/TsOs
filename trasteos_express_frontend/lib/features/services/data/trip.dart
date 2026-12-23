@@ -26,6 +26,9 @@ class Trip {
 
   /// Agreed time, or null when it was requested for right away.
   final DateTime? scheduledAt;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  final DateTime? completedAt;
   final PaymentMethod paymentMethod;
 
   /// Whether the driver confirmed having been paid.
@@ -54,6 +57,9 @@ class Trip {
     this.inventory = const {},
     this.notes,
     this.scheduledAt,
+    this.createdAt,
+    this.updatedAt,
+    this.completedAt,
     this.paymentMethod = PaymentMethod.cash,
     this.isPaid = false,
     this.myRating,
@@ -74,13 +80,27 @@ class Trip {
         client: json['client'] is Map ? Map<String, dynamic>.from(json['client'] as Map) : null,
         inventory: json['inventory'] is Map ? Map<String, dynamic>.from(json['inventory'] as Map) : const {},
         notes: json['notes']?.toString(),
-        scheduledAt: DateTime.tryParse(json['scheduledAt']?.toString() ?? '')?.toLocal(),
+        scheduledAt: _date(json['scheduledAt']),
+        createdAt: _date(json['createdAt']),
+        updatedAt: _date(json['updatedAt']),
+        completedAt: _date(json['completedAt']),
         paymentMethod: PaymentMethod.fromString(json['paymentMethod']),
         isPaid: json['paidAt'] != null,
         myRating: (json['myRating'] as num?)?.toInt(),
         reported: json['reported'] == true,
         cancelReason: DriverCancelReason.fromString(json['cancelReason']),
       );
+
+  static DateTime? _date(Object? value) => DateTime.tryParse(value?.toString() ?? '')?.toLocal();
+
+  /// When it was done, or the closest known date for trips that did not finish or are older than that record.
+  DateTime? get endedAt => completedAt ?? scheduledAt ?? createdAt;
+
+  /// Nobody took it and the server still lets the client ask again at the same price.
+  bool get canSearchAgain =>
+      (status == ServiceStatus.noDriversAvailable || status == ServiceStatus.canceledByTimeout) &&
+      updatedAt != null &&
+      DateTime.now().difference(updatedAt!) < const Duration(hours: 24);
 
   Trip copyWith({ServiceStatus? status, String? driverId, Map<String, dynamic>? driver}) => Trip(
         id: id,
@@ -96,6 +116,9 @@ class Trip {
         inventory: inventory,
         notes: notes,
         scheduledAt: scheduledAt,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        completedAt: completedAt,
         paymentMethod: paymentMethod,
         isPaid: isPaid,
         myRating: myRating,

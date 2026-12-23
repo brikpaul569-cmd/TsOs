@@ -12,6 +12,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/utils/currency.dart';
 import '../../../../core/utils/cargo_label.dart';
+import '../../../../core/utils/pick_move_time.dart';
 import '../../../../core/utils/schedule_label.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
@@ -97,10 +98,6 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   static const _largeItemTypes = [
     'Nevera', 'Lavadora', 'Estufa', 'Cama', 'Sofá', 'Comedor', 'Armario', 'Escritorio', 'Televisor', 'Piano', //
   ];
-  /// Limits enforced by the backend.
-  static const _minNotice = Duration(hours: 2);
-  static const _maxDaysAhead = 59;
-
   static const _maxFloor = 60;
   static const _maxOfOneItem = 50;
 
@@ -239,25 +236,10 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   }
 
   Future<void> _pickSchedule() async {
-    final earliest = DateTime.now().add(_minNotice);
-    final current = _scheduledAt;
-    final date = await showDatePicker(
-      context: context,
-      initialDate: current != null && current.isAfter(earliest) ? current : earliest.add(const Duration(days: 1)),
-      firstDate: earliest,
-      lastDate: DateTime.now().add(const Duration(days: _maxDaysAhead)),
-      helpText: 'Fecha del trasteo',
-    );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: current != null ? TimeOfDay.fromDateTime(current) : const TimeOfDay(hour: 8, minute: 0),
-      helpText: 'Hora de recogida',
-    );
-    if (time == null || !mounted) return;
-    final chosen = DateTime(date.year, date.month, date.day, time.hour, time.minute);
-    if (chosen.isBefore(DateTime.now().add(_minNotice))) {
-      setState(() => _errorMessage = 'Elige una hora con al menos 2 horas de anticipación.');
+    final chosen = await pickMoveTime(context, current: _scheduledAt);
+    if (chosen == null || !mounted) return;
+    if (isMoveTimeTooSoon(chosen)) {
+      setState(() => _errorMessage = moveTimeTooSoon);
       return;
     }
     _changeChoice(() => _scheduledAt = chosen);

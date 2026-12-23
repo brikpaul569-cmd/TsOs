@@ -20,6 +20,7 @@ import '../../../auth/domain/entities/user_entity.dart';
 import '../../../location/driver_location_publisher.dart';
 import '../../../services/data/trip.dart';
 import '../../../services/presentation/widgets/trips_section.dart';
+import '../widgets/earnings_card.dart';
 import '../widgets/home_shell.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -249,6 +250,9 @@ class _DriverContent extends StatefulWidget {
 class _DriverContentState extends State<_DriverContent> {
   bool _isUpdatingAvailability = false;
   bool _onTrip = false;
+
+  /// Null until the first successful load.
+  List<Trip>? _trips;
   final _location = sl<DriverLocationPublisher>();
   @override
   void initState() {
@@ -276,6 +280,8 @@ class _DriverContentState extends State<_DriverContent> {
 
   /// The client follows the driver on the map during the whole trip, also if the app was closed meanwhile.
   Future<void> _onTrips(List<Trip> trips) async {
+    if (!mounted) return;
+    setState(() => _trips = trips);
     final wasOnTrip = _onTrip;
     _onTrip = trips.any((trip) => trip.status.isActive);
     if (_onTrip == wasOnTrip) return;
@@ -389,6 +395,11 @@ class _DriverContentState extends State<_DriverContent> {
               : const SizedBox.shrink(),
         ),
 
+        // A new driver has nothing to add up yet.
+        if (_trips != null && user.isApproved) ...[
+          const SizedBox(height: AppSpacing.md),
+          EarningsCard(trips: _trips!),
+        ],
         const SizedBox(height: AppSpacing.md),
         _VehicleCard(user: user),
         const SizedBox(height: AppSpacing.md),

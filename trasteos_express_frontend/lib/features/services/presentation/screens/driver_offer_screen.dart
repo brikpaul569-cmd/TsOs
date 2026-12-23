@@ -7,6 +7,7 @@ import '../../../../core/di/injection_container.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../../core/utils/offer_alert.dart';
 import '../../../../core/utils/schedule_label.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
@@ -37,6 +38,7 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
     super.initState();
     _apiClient = sl<ApiClient>();
     _startTimer();
+    OfferAlert.start();
     // Close as soon as another driver takes it or the server expires it.
     _offerEvents = sl<SocketService>().driverOfferStream.listen((event) {
       final isThisOffer = event['serviceId'] == widget.offerData['serviceId'];
@@ -60,12 +62,14 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
   void dispose() {
     _timer?.cancel();
     _offerEvents?.cancel();
+    OfferAlert.stop();
     super.dispose();
   }
 
   Future<void> _acceptOffer() async {
     if (_closed) return;
     _timer?.cancel();
+    OfferAlert.stop();
     final serviceId = widget.offerData['serviceId'] as String?;
     if (serviceId == null) {
       _showError('No se pudo identificar el servicio.');
@@ -96,6 +100,7 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
     if (_closed) return;
     _closed = true;
     _timer?.cancel();
+    OfferAlert.stop();
     final serviceId = widget.offerData['serviceId'] as String?;
     if (serviceId != null && !expired) {
       // Fire-and-forget: informar al backend del rechazo; si falla, el batch timeout lo maneja.
@@ -153,7 +158,13 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
                       ],
                       Text('Valor del servicio', style: text.bodyMedium),
                       Text('${formatCop(price as num)} COP', style: text.displaySmall),
-                      const SizedBox(height: AppSpacing.lg),
+                      const SizedBox(height: AppSpacing.sm),
+                      DistancePills(
+                        pickupMeters: widget.offerData['pickupDistanceMeters'] as num?,
+                        km: widget.offerData['distanceInKm'] as num?,
+                        minutes: widget.offerData['estimatedMinutes'] as num?,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
                       AppCard(child: RoutePoints(origin: origin, destination: destination)),
                       const SizedBox(height: AppSpacing.md),
                       if (widget.offerData['clientRating'] case final num rating) ...[

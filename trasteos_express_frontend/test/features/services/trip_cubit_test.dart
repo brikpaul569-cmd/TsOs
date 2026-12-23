@@ -8,6 +8,7 @@ import 'package:trasteos_express_frontend/core/enums/service_status.dart';
 import 'package:trasteos_express_frontend/core/enums/user_role.dart';
 import 'package:trasteos_express_frontend/features/auth/domain/entities/user_entity.dart';
 import 'package:trasteos_express_frontend/features/auth/domain/usecases/get_cached_user_usecase.dart';
+import 'package:trasteos_express_frontend/features/maps/data/datasources/maps_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
 import 'package:trasteos_express_frontend/features/services/data/trip.dart';
 import 'package:trasteos_express_frontend/features/services/presentation/cubit/trip_cubit.dart';
@@ -37,6 +38,8 @@ Trip tripWith(String status) => Trip.fromJson({
       'driver': {'name': 'Ana', 'phone': '300'},
     });
 
+class MockMapsDatasource extends Mock implements MapsRemoteDatasource {}
+
 UserEntity userWith(String id, {UserRole role = UserRole.driver}) => UserEntity(
       id: id,
       name: 'n',
@@ -50,6 +53,7 @@ UserEntity userWith(String id, {UserRole role = UserRole.driver}) => UserEntity(
 void main() {
   late MockDatasource datasource;
   late MockGetCachedUser getCachedUser;
+  late MockMapsDatasource maps;
   late StreamController<Map<String, dynamic>> events;
   late StreamController<Map<String, dynamic>> locations;
   late StreamController<bool> connection;
@@ -60,6 +64,7 @@ void main() {
   setUp(() {
     datasource = MockDatasource();
     getCachedUser = MockGetCachedUser();
+    maps = MockMapsDatasource();
     final socket = MockSocketService();
     events = StreamController.broadcast(sync: true);
     locations = StreamController.broadcast(sync: true);
@@ -72,6 +77,7 @@ void main() {
     cubit = TripCubit(
       serviceId: 's1',
       datasource: datasource,
+      maps: maps,
       getCachedUser: getCachedUser,
       socketService: socket,
     );
@@ -107,6 +113,44 @@ void main() {
     });
     expect(cubit.state.trip!.status, ServiceStatus.inTransit);
     expect(cubit.state.driverLocation, isNull);
+  });
+
+  group('arrival time', () {
+    void moveTo(double lat) => locations.add({'serviceId': 's1', 'coordinates': [-74.07, lat]});
+    int? minutesLeft() => cubit.state.arrivesAt == null
+        ? null
+        : (cubit.state.arrivesAt!.difference(DateTime.now()).inSeconds / 60).round();
+
+    test('is asked for once in a while and forgotten when the driver heads elsewhere', () async {
+      when(() => getCachedUser()).thenAnswer((_) async => Right(userWith('client')));
+      when(() => maps.getDirections(any(), any(), any(), any())).thenAnswer((_) async => {'estimatedMinutes': 12});
+      await cubit.load();
+      moveTo(4.6);
+      await pumpEventQueue();
+      moveTo(4.61);
+      await pumpEventQueue();
+      expect(minutesLeft(), 12);
+      verify(() => maps.getDirections(4.6, -74.07, 4.7, -74.07)).called(1);
+      verifyNoMoreInteractions(maps);
+      events.add({'serviceId': 's1', 'status': 'UNLOADING'});
+      expect(minutesLeft(), isNull);
+    });
+
+    test('is worked out from the distance when there is no route', () async {
+      when(() => getCachedUser()).thenAnswer((_) async => Right(userWith('client')));
+      when(() => maps.getDirections(any(), any(), any(), any())).thenAnswer((_) async => null);
+      await cubit.load();
+      moveTo(4.6);
+      await pumpEventQueue();
+      expect(minutesLeft(), inInclusiveRange(30, 45));
+    });
+
+    test('is not asked for by the driver', () async {
+      await cubit.load();
+      moveTo(4.6);
+      await pumpEventQueue();
+      verifyZeroInteractions(maps);
+    });
   });
 
   test('reloads after a reconnection', () async {

@@ -61,6 +61,32 @@ void main() {
         lessThan(tester.getTopLeft(find.textContaining('Destino b')).dy));
   });
 
+  testWidgets('the history shows dates and grows on request', (tester) async {
+    tester.view.physicalSize = const Size(400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    when(() => datasource.list()).thenAnswer((_) async => [
+          for (var i = 1; i <= 12; i++)
+            Trip.fromJson({
+              '_id': '$i',
+              'status': 'COMPLETED',
+              'origin': {'coordinates': [-74.08, 4.6]},
+              'destination': {'coordinates': [-74.07, 4.7]},
+              'destinationAddress': 'Destino $i',
+              'completedAt': '2026-12-22T17:00:00.000Z',
+            }),
+        ]);
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: TripsSection(showHistory: true))),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Completado · 22 dic 2026'), findsNWidgets(10));
+    await tester.tap(find.text('Ver más'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Destino'), findsNWidgets(12));
+    expect(find.text('Ver más'), findsNothing);
+  });
+
   testWidgets('reloads when the user comes back from another screen', (tester) async {
     when(() => datasource.list()).thenAnswer((_) async => []);
     await show(tester);

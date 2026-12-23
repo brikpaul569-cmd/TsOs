@@ -271,6 +271,11 @@ void main() {
 
     await tester.pumpWidget(const TrasteoExpressApp());
 
+    debugPrint('>> the app introduces itself');
+    await see(find.text('Precio antes de pedir'));
+    await shot('bienvenida');
+    await tap('Ya tengo cuenta');
+
     debugPrint('>> the driver sends the documents');
     await signIn('luis@example.invalid');
     await see(find.text('Tu cuenta está en revisión'));
@@ -325,7 +330,6 @@ void main() {
     await signOut();
 
     debugPrint('>> a new client asks for a move and follows it');
-    await driver.goOnline();
     await tap('¿No tienes cuenta? Regístrate');
     await write('Nombre completo', 'Ana Ruiz');
     await write('Correo electrónico', 'ana@example.invalid');
@@ -351,6 +355,11 @@ void main() {
     await see(find.text('Revisa y confirma'));
     await shot('cliente-resumen');
     await tap('Solicitar');
+    // Nobody is available yet.
+    await see(find.text('Buscar de nuevo'));
+    await shot('cliente-sin-conductores');
+    await driver.goOnline();
+    await tap('Buscar de nuevo');
     await see(find.text('Buscando conductor…'));
     await shot('cliente-buscando');
 
@@ -364,6 +373,8 @@ void main() {
     }
     await see(find.text('Conductor en camino'));
     await see(find.text('Luis Mora'));
+    await driver.post('/services/driver/location', {'origin': _newHome});
+    await see(find.textContaining(RegExp('Llega en|Está por llegar')));
     await shot('cliente-conductor-en-camino');
     await tap('Reportar');
     await tap('Mal trato o inseguridad');
@@ -465,5 +476,5 @@ void main() {
 
     endLiveSession();
     await tester.pumpWidget(const SizedBox());
-  }, timeout: const Timeout(Duration(minutes: 6)));
+  }, timeout: const Timeout(Duration(minutes: 7)));
 }

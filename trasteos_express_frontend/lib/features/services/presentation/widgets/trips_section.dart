@@ -29,7 +29,8 @@ class TripsSection extends StatefulWidget {
 }
 
 class _TripsSectionState extends State<TripsSection> with RouteAware {
-  static const _historyLength = 5;
+  static const _historyPage = 10;
+  int _historyLength = _historyPage;
 
   /// Null until the first successful load.
   List<Trip>? _trips;
@@ -96,9 +97,7 @@ class _TripsSectionState extends State<TripsSection> with RouteAware {
     final active = trips.where((t) => t.status.isActive).toList();
     final upcoming = trips.where((t) => t.status.isUpcoming && t.scheduledAt != null).toList()
       ..sort((a, b) => a.scheduledAt!.compareTo(b.scheduledAt!));
-    final history = widget.showHistory
-        ? trips.where((t) => t.status.isTerminal).take(_historyLength).toList()
-        : const <Trip>[];
+    final history = widget.showHistory ? trips.where((t) => t.status.isTerminal).toList() : const <Trip>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -107,7 +106,7 @@ class _TripsSectionState extends State<TripsSection> with RouteAware {
         for (final trip in upcoming) _TripTile(trip: trip, onTap: () => _open(trip)),
         if (widget.showHistory) ...[
           if (active.isNotEmpty || upcoming.isNotEmpty) const SizedBox(height: AppSpacing.sm),
-          Text('Servicios recientes', style: Theme.of(context).textTheme.titleLarge),
+          Text('Historial', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: AppSpacing.sm),
           if (history.isEmpty)
             const Padding(
@@ -120,7 +119,12 @@ class _TripsSectionState extends State<TripsSection> with RouteAware {
                 ],
               ),
             ),
-          for (final trip in history) _TripTile(trip: trip, onTap: () => _open(trip)),
+          for (final trip in history.take(_historyLength)) _TripTile(trip: trip, onTap: () => _open(trip)),
+          if (history.length > _historyLength)
+            TextButton(
+              onPressed: () => setState(() => _historyLength += _historyPage),
+              child: const Text('Ver más'),
+            ),
         ],
       ],
     );
@@ -149,7 +153,7 @@ class _TripTile extends StatelessWidget {
         title: Text(
           date != null
               ? scheduleLabel(date)
-              : highlighted ? 'En curso: ${trip.status.displayLabel}' : trip.status.displayLabel,
+              : highlighted ? 'En curso: ${trip.status.displayLabel}' : [trip.status.displayLabel, if (trip.endedAt != null) dateLabel(trip.endedAt!)].join(' · '),
           style: text.titleSmall?.copyWith(color: foreground),
         ),
         subtitle: Text(

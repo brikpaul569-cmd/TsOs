@@ -5,6 +5,8 @@ class OpenMove {
   final String originArea;
   final String destinationArea;
   final num totalPrice;
+  final num? distanceInKm;
+  final num? estimatedMinutes;
   final Object? vehicleType;
   final Object? helpersCount;
   final Object? paymentMethod;
@@ -16,6 +18,8 @@ class OpenMove {
         originArea = json['originArea']?.toString() ?? '',
         destinationArea = json['destinationArea']?.toString() ?? '',
         totalPrice = json['totalPrice'] as num? ?? 0,
+        distanceInKm = json['distanceInKm'] as num?,
+        estimatedMinutes = json['estimatedMinutes'] as num?,
         vehicleType = json['vehicleType'],
         helpersCount = json['helpersCount'],
         paymentMethod = json['paymentMethod'],

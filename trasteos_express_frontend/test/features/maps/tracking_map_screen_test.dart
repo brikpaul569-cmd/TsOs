@@ -116,6 +116,43 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
+  test('tells how long is left', () {
+    final now = DateTime(2026, 12, 23, 15, 30);
+    expect(arrivalLabel(now.add(const Duration(minutes: 12)), now: now), 'Llega en unos 12 min (3:42 p. m.)');
+    expect(arrivalLabel(now.subtract(const Duration(minutes: 3)), now: now), 'Está por llegar');
+  });
+
+  testWidgets('the client can search again or choose a date when nobody took it', (tester) async {
+    const nobody = {'driverId': null, 'driver': null};
+    final recent = {...nobody, 'updatedAt': DateTime.now().toUtc().toIso8601String()};
+    await show(tester, 'NO_DRIVERS_AVAILABLE', userId: 'c1', extra: recent);
+    when(() => services.retry('s1', at: any(named: 'at'))).thenAnswer((_) async {});
+    await tester.tap(find.text('Programarlo para otra hora'));
+    // The map never settles.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Fecha del trasteo'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('OK').hitTestable());
+      await tester.pump(const Duration(seconds: 1));
+    }
+    final at = verify(() => services.retry('s1', at: captureAny(named: 'at'))).captured.single as DateTime;
+    expect(at.hour, 8);
+
+    when(() => services.getById('s1')).thenAnswer((_) async => trip('SEARCHING_DRIVER', nobody));
+    await tester.tap(find.text('Buscar de nuevo').hitTestable());
+    await tester.pump(const Duration(seconds: 1));
+    verify(() => services.retry('s1')).called(1);
+    expect(find.text('Buscando conductor…'), findsOneWidget);
+    expect(find.text('Paso 1 de 4'), findsOneWidget);
+    await close(tester);
+
+    // The price is no longer kept.
+    await show(tester, 'NO_DRIVERS_AVAILABLE', userId: 'c1', extra: {...nobody, 'updatedAt': '2026-01-01T00:00:00Z'});
+    expect(find.text('Buscar de nuevo'), findsNothing);
+    await close(tester);
+  });
+
   testWidgets('the driver sees one action and the address to go to', (tester) async {
     await show(tester, 'DRIVER_ACCEPTED', userId: 'd1');
     expect(find.text('Ve a la recogida'), findsOneWidget);
@@ -246,7 +283,7 @@ void main() {
     await show(tester, 'IN_TRANSIT', userId: 'c1');
     expect(find.text('Luis Mora'), findsOneWidget);
     expect(find.byTooltip('Navegar con el mapa'), findsNothing);
-    expect(find.text('Cargando muebles'), findsNothing);
+    expect(find.text('Llevar y entregar'), findsNothing);
 
     Future<void> drag(double dy) async {
       // Slow and with a stop at the end: no fling to rely on.
@@ -261,10 +298,10 @@ void main() {
     }
 
     await drag(-120);
-    expect(find.text('Cargando muebles'), findsOneWidget);
+    expect(find.text('Llevar y entregar'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await drag(120);
-    expect(find.text('Cargando muebles'), findsNothing);
+    expect(find.text('Llevar y entregar'), findsNothing);
     await close(tester);
   });
 

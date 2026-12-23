@@ -98,6 +98,7 @@ Future<void> initializeDependencies() async {
     (serviceId, _) => TripCubit(
       serviceId: serviceId,
       datasource: sl<ServicesRemoteDatasource>(),
+      maps: sl<MapsRemoteDatasource>(),
       getCachedUser: sl<GetCachedUserUseCase>(),
       socketService: sl<SocketService>(),
     ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +21,12 @@ void main() {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final alerts = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('trasteos/offer_alert'),
+        (call) async {
+      alerts.add(call.method);
+      return null;
+    });
 
     await tester.pumpWidget(const MaterialApp(
       home: DriverOfferScreen(offerData: {
@@ -27,6 +34,9 @@ void main() {
         'originAddress': 'Calle 45 # 13-20, Chapinero, Bogotá, Colombia',
         'destinationAddress': 'Carrera 7 # 120-30, Usaquén, Bogotá, Colombia',
         'totalPrice': 1285000,
+        'pickupDistanceMeters': 1240,
+        'distanceInKm': 8.34,
+        'estimatedMinutes': 25,
         'helpersCount': 2,
         'vehicleType': 'MEDIUM',
         'paymentMethod': 'DAVIPLATA',
@@ -45,6 +55,9 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(tester.takeException(), isNull);
+    expect(find.text('Recogida a 1.2 km').hitTestable(), findsOneWidget);
+    expect(find.text('Recorrido 8.3 km · 25 min').hitTestable(), findsOneWidget);
+    expect(alerts, ['start']);
     expect(find.text('Recogida: piso 4 sin ascensor'), findsOneWidget);
     expect(find.textContaining('Entrega: piso'), findsNothing);
     expect(find.text('Paga por Daviplata'), findsOneWidget);
@@ -55,6 +68,7 @@ void main() {
     expect(find.text('Rechazar').hitTestable(), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
+    expect(alerts.last, 'stop');
   });
 
   testWidgets('leaves only once when two closing events arrive', (tester) async {

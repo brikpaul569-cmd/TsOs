@@ -42,6 +42,11 @@ class ServicesRemoteDatasource {
   /// Cancels an own service. The server refuses once loading has started.
   Future<void> cancel(String id) => apiClient.dio.post('/services/$id/cancel');
 
+  /// Looks for a driver again after finding none, or leaves the move open for [at].
+  Future<void> retry(String id, {DateTime? at}) => apiClient.dio.post('/services/$id/retry', data: {
+        if (at != null) 'scheduledAt': at.toUtc().toIso8601String(),
+      });
+
   /// The assigned driver leaves a trip that has not been loaded.
   Future<void> cancelAsDriver(String id, DriverCancelReason reason) =>
       apiClient.dio.post('/services/$id/driver-cancel', data: {'reason': reason.value});

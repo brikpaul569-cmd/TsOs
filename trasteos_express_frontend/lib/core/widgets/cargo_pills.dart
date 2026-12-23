@@ -2,8 +2,34 @@ import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 import '../enums/payment_method.dart';
 import '../utils/cargo_label.dart';
+import '../utils/distance_label.dart';
 import '../utils/vehicle_label.dart';
 import 'app_badge.dart';
+
+/// How much driving a move takes. Shows only what is known.
+class DistancePills extends StatelessWidget {
+  /// From the driver to the pickup, in a straight line.
+  final num? pickupMeters;
+  final num? km;
+  final num? minutes;
+
+  const DistancePills({super.key, this.pickupMeters, this.km, this.minutes});
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: [
+          if (pickupMeters != null)
+            AppPill(icon: Icons.near_me_outlined, label: 'Recogida a ${distanceLabel(pickupMeters! / 1000)}'),
+          if (km != null)
+            AppPill(
+              icon: Icons.route_outlined,
+              label: ['Recorrido ${distanceLabel(km!)}', if (minutes != null) durationLabel(minutes!.round())].join(' · '),
+            ),
+        ],
+      );
+}
 
 /// What a driver needs to know before taking a move. [cargo] is the backend's inventory summary.
 class CargoPills extends StatelessWidget {

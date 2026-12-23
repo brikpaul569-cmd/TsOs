@@ -13,6 +13,8 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/step_progress.dart';
 import '../../../../core/utils/cargo_label.dart';
 import '../../../../core/utils/currency.dart';
+import '../../../../core/utils/distance_label.dart';
+import '../../../../core/utils/pick_move_time.dart';
 import '../../../../core/utils/schedule_label.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
 import '../../../reports/report_sheet.dart';
@@ -120,7 +122,7 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                         : state.isDriver
                             ? trip.status.driverLabel
                             : trip.status.displayLabel,
-                    description: _descriptionOf(trip, isDriver: state.isDriver),
+                    description: _descriptionOf(trip, isDriver: state.isDriver, arrivesAt: state.arrivesAt),
                     payment: trip.status == ServiceStatus.completed
                         ? _PaymentSummary(trip: trip, isDriver: state.isDriver)
                         : null,
@@ -167,7 +169,7 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
 bool _isClosed(Trip trip, bool isDriver) =>
     trip.status == ServiceStatus.completed && (!isDriver || trip.isPaid);
 
-String _descriptionOf(Trip trip, {required bool isDriver}) {
+String _descriptionOf(Trip trip, {required bool isDriver, DateTime? arrivesAt}) {
   if (trip.status == ServiceStatus.completed) {
     return switch ((isDriver, trip.isPaid, trip.myRating != null)) {
       (true, false, _) => 'Cobra y confirma que recibiste el pago',
@@ -177,7 +179,15 @@ String _descriptionOf(Trip trip, {required bool isDriver}) {
     };
   }
   if (isDriver) return trip.status.driverDescription;
+  if (arrivesAt != null) return arrivalLabel(arrivesAt);
+  if (trip.canSearchAgain) return 'Inténtalo otra vez o elige otra hora';
   return trip.cancelReason?.clientExplanation ?? trip.status.description;
+}
+
+/// The time of day stays true even if the driver's position stops arriving.
+String arrivalLabel(DateTime at, {DateTime? now}) {
+  final minutes = (at.difference(now ?? DateTime.now()).inSeconds / 60).ceil();
+  return minutes < 2 ? 'Está por llegar' : 'Llega en unos ${durationLabel(minutes)} (${timeLabel(at)})';
 }
 
 /// What is left once the trip ended: collect, rate and leave.
@@ -202,7 +212,27 @@ _PanelAction _closingAction(BuildContext context, TripState state) {
       );
     }
   }
+  if (trip.canSearchAgain && !state.isDriver && !state.isAdmin) {
+    return _PanelAction(
+      label: 'Buscar de nuevo',
+      isLoading: state.isUpdating,
+      onPressed: context.read<TripCubit>().searchAgain,
+      alternative: ('Programarlo para otra hora', () => _schedule(context)),
+    );
+  }
   return _PanelAction(label: leave.$1, isLoading: false, onPressed: leave.$2);
+}
+
+Future<void> _schedule(BuildContext context) async {
+  final cubit = context.read<TripCubit>();
+  final messenger = ScaffoldMessenger.of(context);
+  final at = await pickMoveTime(context);
+  if (at == null || cubit.isClosed) return;
+  if (isMoveTimeTooSoon(at)) {
+    messenger.showSnackBar(const SnackBar(content: Text(moveTimeTooSoon)));
+    return;
+  }
+  await cubit.searchAgain(at: at);
 }
 
 Future<void> _askRating(BuildContext context) async {
@@ -592,7 +622,7 @@ class _StatusPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final step = _ServiceStepper._steps.indexWhere((s) => s.$1 == currentStatus);
+    final step = _ServiceStepper.stepOf(currentStatus);
     // Once it ended there is no progress to follow, only the payment and the rating.
     final done = currentStatus == ServiceStatus.completed;
     final expanded = this.expanded && !done;
@@ -678,6 +708,7 @@ class _StatusPanel extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const SizedBox(width: double.infinity),
                       if (step >= 0) ...[
                         StepProgress(current: step, total: _ServiceStepper._steps.length),
                         const SizedBox(height: 12),
@@ -1030,16 +1061,20 @@ class _ServiceStepper extends StatelessWidget {
   const _ServiceStepper({required this.currentStatus});
 
   static const _steps = [
-    (ServiceStatus.created, 'Servicio creado', Icons.add_circle_outline),
-    (ServiceStatus.searchingDriver, 'Buscando conductor', Icons.search),
-    (ServiceStatus.driverAssigned, 'Conductor asignado', Icons.person_pin_circle_outlined),
-    (ServiceStatus.driverAccepted, 'Conductor en camino', Icons.directions_car_outlined),
-    (ServiceStatus.driverArrived, 'Conductor llegó', Icons.location_on_outlined),
-    (ServiceStatus.loading, 'Cargando muebles', Icons.inventory_2_outlined),
-    (ServiceStatus.inTransit, 'En tránsito', Icons.local_shipping_outlined),
-    (ServiceStatus.unloading, 'Descargando', Icons.unarchive_outlined),
-    (ServiceStatus.completed, 'Completado', Icons.check_circle_outline),
+    ('Buscar conductor', Icons.search),
+    ('Ir a la recogida', Icons.directions_car_outlined),
+    ('Cargar', Icons.inventory_2_outlined),
+    ('Llevar y entregar', Icons.local_shipping_outlined),
   ];
+
+  /// Negative when there is no progress to show.
+  static int stepOf(ServiceStatus status) => switch (status) {
+        ServiceStatus.created || ServiceStatus.searchingDriver => 0,
+        ServiceStatus.driverAssigned || ServiceStatus.driverAccepted || ServiceStatus.driverArrived => 1,
+        ServiceStatus.loading => 2,
+        ServiceStatus.inTransit || ServiceStatus.unloading || ServiceStatus.completed => 3,
+        _ => -1,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -1079,7 +1114,7 @@ class _ServiceStepper extends StatelessWidget {
                     Text(
                       currentStatus == ServiceStatus.cancelled
                           ? 'Este trasteo no continuará.'
-                          : 'El proceso se ha detenido. Por favor intenta solicitar un nuevo servicio más tarde.',
+                          : 'Nadie pudo tomarlo esta vez. Con más tiempo es más fácil encontrar conductor.',
                     ),
                   ],
                 ),
@@ -1090,7 +1125,7 @@ class _ServiceStepper extends StatelessWidget {
       );
     }
 
-    final currentIndex = _steps.indexWhere((s) => s.$1 == currentStatus);
+    final currentIndex = stepOf(currentStatus);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -1137,7 +1172,7 @@ class _ServiceStepper extends StatelessWidget {
                               : null,
                         ),
                         child: Icon(
-                          isDone ? Icons.check : step.$3,
+                          isDone ? Icons.check : step.$2,
                           size: 14,
                           color: isDone || isActive
                               ? Colors.white
@@ -1163,7 +1198,7 @@ class _ServiceStepper extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 16, top: 4),
                     child: Text(
-                      step.$2,
+                      step.$1,
                       style: isActive
                           ? Theme.of(context).textTheme.titleSmall
                           : Theme.of(context).textTheme.bodyMedium?.copyWith(

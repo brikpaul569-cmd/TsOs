@@ -148,6 +148,10 @@ class _MoveCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           RoutePoints(origin: move.originArea, destination: move.destinationArea),
           const SizedBox(height: AppSpacing.md),
+          if (move.distanceInKm != null) ...[
+            DistancePills(km: move.distanceInKm, minutes: move.estimatedMinutes),
+            const SizedBox(height: AppSpacing.sm),
+          ],
           CargoPills(
             vehicleType: move.vehicleType,
             helpersCount: move.helpersCount,

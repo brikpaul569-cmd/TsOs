@@ -22,6 +22,9 @@ abstract final class AppConstants {
   /// Document whose photo was being taken, in case Android closes the app meanwhile.
   static const String pendingDocumentKey = 'trasteos_pending_document';
 
+  /// Whether this phone already showed what the app is about.
+  static const String welcomeSeenKey = 'trasteos_welcome_seen';
+
   // ── Mapas (Bogotá centro) ──
   static const double bogotaLat = 4.6097;
   static const double bogotaLng = -74.0817;
