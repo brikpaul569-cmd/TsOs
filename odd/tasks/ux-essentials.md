@@ -51,3 +51,4 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Review of 9d18670..8454bf0 (risk, resilience, reliability): one blocker, a replaced search withdrew the new offer of a driver, fixed in 7ed9798, approved and acknowledged. Its warnings: a repeated driver cancellation failed, and it could unregister the live search (both reproduced and fixed); simultaneous ratings and the return to the list already worked and now have tests. Checks: 37 unit, 81 e2e.
 - Open decision for the user: no limit on how many immediate trips a driver may accept and leave in a day.
 - Risk: item 4 (registry of overlapping searches).
+- Review of 7ed9798..eb1755c (resilience, reliability): one blocker, a driver given the trip back by an admin could not leave it again, reproduced and fixed in 219d091, approved and acknowledged. Accepted: if the server stops halfway through a driver cancellation, a repeated request does not redo the remaining steps.
