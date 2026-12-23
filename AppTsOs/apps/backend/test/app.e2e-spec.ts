@@ -1366,6 +1366,32 @@ describe('Trasteos API (e2e)', () => {
         expect((await add(body._id, driver)).status).toBe(409);
         expect(await photosOf(body._id, driver)).toEqual([]);
       });
+
+      it('leave no file behind when the account is deleted during the upload', async () => {
+        const owner = await register('user', 'uploading@test.co');
+        const { body } = await call('POST', '/services', owner, serviceBody());
+        await trips().updateOne(
+          { _id: body._id },
+          { $set: { driverId: driver.id, status: 'COMPLETED', completedAt: new Date() } },
+        );
+        const { FileStorage } = await import('../src/storage/file-storage');
+        const storage = app.get(FileStorage);
+        const store = storage.store.bind(storage);
+        let name = '';
+        const upload = jest.spyOn(storage, 'store').mockImplementationOnce(async (...file) => {
+          name = file[1];
+          expect((await call('POST', '/account/delete', owner, { password: PASSWORD })).status).toBe(200);
+          return store(...file);
+        });
+        try {
+          expect((await add(body._id, driver)).status).toBe(409);
+        } finally {
+          upload.mockRestore();
+        }
+        expect(name).not.toBe('');
+        expect(require('fs').readdirSync('uploads').filter((file: string) => file.includes(name))).toEqual([]);
+        expect(await photosOf(body._id, driver)).toEqual([]);
+      });
     });
 
     describe('photo of the driver', () => {

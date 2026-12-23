@@ -74,9 +74,11 @@ export class TripPhotosService {
       await this.serviceModel.updateOne({ _id: serviceId }, { $pull: { photos: { id } } }).exec();
       throw error;
     }
-    // Checked after storing: a deletion that started before did not see this file.
+    // Checked after storing: a deletion that started before did not see this file, and may have
+    // removed its record already. So the file goes by its own name.
     if (await this.isClientGone(service.userId)) {
-      await this.erase(service.userId);
+      await this.storage.delete(folderOf(serviceId), [url]);
+      await this.serviceModel.updateOne({ _id: serviceId }, { $pull: { photos: { id } } }).exec();
       throw new ConflictException('La cuenta del cliente ya no existe');
     }
     this.gateway.broadcastServiceUpdate(serviceId, { serviceId, status: service.status, event: 'photoAdded' });
