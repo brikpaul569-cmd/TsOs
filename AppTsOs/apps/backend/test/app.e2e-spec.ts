@@ -1375,12 +1375,14 @@ describe('Trasteos API (e2e)', () => {
           { $set: { driverId: driver.id, status: 'COMPLETED', completedAt: new Date() } },
         );
         const { FileStorage } = await import('../src/storage/file-storage');
+        const { AccountService } = await import('../src/users/account.service');
         const storage = app.get(FileStorage);
         const store = storage.store.bind(storage);
         let name = '';
         const upload = jest.spyOn(storage, 'store').mockImplementationOnce(async (...file) => {
           name = file[1];
-          expect((await call('POST', '/account/delete', owner, { password: PASSWORD })).status).toBe(200);
+          // Not through HTTP: deletions are limited per minute, and other tests need theirs.
+          await app.get(AccountService).delete({ userId: owner.id, role: 'USER' } as any, PASSWORD);
           return store(...file);
         });
         try {
