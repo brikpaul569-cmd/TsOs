@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
+import '../../../../core/enums/payment_method.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/utils/currency.dart';
@@ -89,6 +91,9 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   /// Same fares as the backend, only to label the options; the quote is authoritative.
   static const _helperFares = {'SMALL': 35000, 'MEDIUM': 45000, 'LARGE': 55000};
 
+  static const _lastPaymentKey = 'last_payment_method';
+  PaymentMethod _payment = PaymentMethod.cash;
+
   static const _largeItemTypes = [
     'Nevera', 'Lavadora', 'Estufa', 'Cama', 'Sofá', 'Comedor', 'Armario', 'Escritorio', 'Televisor', 'Piano', //
   ];
@@ -129,6 +134,18 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     _originCoords = widget.origin;
     _destCoords = widget.destination;
     _quoteService();
+    _loadLastPayment();
+  }
+
+  Future<void> _loadLastPayment() async {
+    // Only a convenience: without it, cash is preselected.
+    final last = await sl<FlutterSecureStorage>().read(key: _lastPaymentKey).catchError((Object _) => null);
+    if (mounted && last != null) setState(() => _payment = PaymentMethod.fromString(last));
+  }
+
+  void _choosePayment(PaymentMethod method) {
+    setState(() => _payment = method);
+    sl<FlutterSecureStorage>().write(key: _lastPaymentKey, value: method.value).ignore();
   }
 
   bool get _hasRoute => _originCoords != null && _destCoords != null;
@@ -279,6 +296,7 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
         'destinationAddress': _destController.text,
         'vehicleType': _vehicleType,
         'helpersCount': _helpersCount,
+        'paymentMethod': _payment.value,
         'inventory': {
           'rooms': _rooms,
           'largeItems': _largeItemList,
@@ -614,7 +632,13 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
   // ── STEP 4: Resumen y Cotización (datos reales del backend) ─
   Widget _buildSummaryStep() {
     if (_quoteResult == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [_paymentCard(), const SizedBox(height: AppSpacing.md), _summaryCard()],
+    );
+  }
 
+  Widget _summaryCard() {
     final q = _quoteResult!;
     final distanceInKm = (q['distanceInKm'] as num?)?.toStringAsFixed(1) ?? '0';
     final estimatedMinutes = q['estimatedMinutes'] ?? 0;
@@ -658,6 +682,34 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             '$_rooms ${_rooms == 1 ? 'habitación' : 'habitaciones'}, $_boxes ${_boxes == 1 ? 'caja' : 'cajas'}',
           ),
           if (largeItems.isNotEmpty) _summaryRow(Icons.chair_outlined, 'Grandes', largeItems.join(', ')),
+        ],
+      ),
+    );
+  }
+
+  Widget _paymentCard() {
+    final text = Theme.of(context).textTheme;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('¿Cómo vas a pagar?', style: text.titleMedium),
+          Text('Le pagas directamente al conductor al terminar.', style: text.bodySmall),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            children: [
+              for (final method in PaymentMethod.values)
+                ChoiceChip(
+                  avatar: Icon(method.icon, size: 18, color: AppColors.primary),
+                  label: Text(method.label),
+                  selected: method == _payment,
+                  showCheckmark: false,
+                  selectedColor: AppColors.accent,
+                  onSelected: (_) => _choosePayment(method),
+                ),
+            ],
+          ),
         ],
       ),
     );

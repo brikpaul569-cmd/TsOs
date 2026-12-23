@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../../../../core/enums/driver_cancel_reason.dart';
 import '../../../../core/enums/service_status.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../auth/domain/usecases/get_cached_user_usecase.dart';
@@ -82,9 +83,12 @@ class TripCubit extends Cubit<TripState> {
       // An event arrived meanwhile and this snapshot may predate it.
       if (events != _events) return load();
       final userId = user.fold((_) => null, (u) => u.id);
-      emit(state.copyWith(
+      emit(TripState(
         trip: trip,
+        // Without a driver, the last position belongs to one who left.
+        driverLocation: trip.driverId == null ? null : state.driverLocation,
         isDriver: userId != null && userId == trip.driverId,
+        isUpdating: state.isUpdating,
       ));
     } catch (e) {
       if (isClosed) return;
@@ -104,11 +108,29 @@ class TripCubit extends Cubit<TripState> {
   Future<void> cancel() => _change(ServiceStatus.cancelled, () => datasource.cancel(serviceId));
 
   /// The driver cannot make a booked move. True if it is no longer theirs.
-  Future<bool> giveBack() async {
+  Future<bool> giveBack() => _submit(() => datasource.giveBack(serviceId));
+
+  /// The driver leaves a trip that has not been loaded. True if it is no longer theirs.
+  Future<bool> cancelAsDriver(DriverCancelReason reason) =>
+      _submit(() => datasource.cancelAsDriver(serviceId, reason));
+
+  Future<void> confirmPayment() => _submit(() => datasource.confirmPayment(serviceId), reload: true);
+
+  Future<bool> rate({required int stars, required List<String> tags, required String comment}) => _submit(
+        () => datasource.rate(serviceId, stars: stars, tags: tags, comment: comment),
+        reload: true,
+      );
+
+  /// Sends a request whose result is not a next step. With [reload], the screen stays and shows it.
+  Future<bool> _submit(Future<void> Function() send, {bool reload = false}) async {
     if (state.trip == null || state.isUpdating) return false;
     emit(state.copyWith(isUpdating: true));
     try {
-      await datasource.giveBack(serviceId);
+      await send();
+      if (reload && !isClosed) {
+        await load();
+        if (!isClosed) emit(state.copyWith(isUpdating: false));
+      }
       return true;
     } catch (e) {
       if (isClosed) return false;
@@ -146,9 +168,17 @@ class TripCubit extends Cubit<TripState> {
     final trip = state.trip;
     if (event['serviceId'] != serviceId) return;
     _events++;
-    // Nothing follows an ended trip: this event was sent before it ended.
-    if (trip == null || trip.status.isTerminal) return;
-    if (event['status'] == ServiceStatus.scheduled.value) {
+    if (trip == null) return;
+    // These change data that the event does not carry.
+    if (event['event'] == 'paymentReceived' || event['event'] == 'cancelledByDriver') {
+      load();
+      return;
+    }
+    // Nothing else follows an ended trip: this event was sent before it ended.
+    if (trip.status.isTerminal) return;
+    final status = event['status'];
+    if (status == ServiceStatus.scheduled.value ||
+        (status == ServiceStatus.searchingDriver.value && trip.driverId != null)) {
       // Open again: the driver on screen, if any, no longer has it.
       load();
       return;

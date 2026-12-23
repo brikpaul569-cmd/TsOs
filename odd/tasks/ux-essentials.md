@@ -23,8 +23,8 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T4 | S5-S6 | inline | done, in the commit that adds this line: app access step, large items, notes, driver view |
 | T5 | S7 | inline | done, 620f41c: backend scheduled services, open list, booking and fallback search |
 | T6 | S7 | inline | done, in the commit that adds this line: app date choice, open list for drivers, booked trips |
-| T7 | S8 | inline | done, in the commit that adds this line: backend payment method, driver cancellation, rating |
-| T8 | S8 | inline | pending: app payment choice, end of trip, driver cancellation, rating |
+| T7 | S8 | inline | done, cdc135b: backend payment method, driver cancellation, rating |
+| T8 | S8 | inline | done, in the commit that adds this line: app payment choice, end of trip, driver cancellation, rating |
 
 Later phases, each to be agreed before it starts: push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
 
@@ -45,3 +45,6 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Without push notifications, a client only learns of a booking, or of its return, by opening the app.
 - Risk: item 4 (simultaneous bookings and the every-minute search job).
 - Native review of da8a0b1..3c67e7a: one critical finding (addresses without "#" reached the open list) fixed in 3c67e7a, then approved and acknowledged. Its warnings were fixed in the commit that adds this line: returned bookings are limited, no-shows are replaced after 10 minutes, repeated requests, unreadable dates, overlaps with a trip under way, revocation and room eviction. Not changed: the open list stops at the 50 soonest moves. One warning was wrong: each search already starts with empty driver lists. GREEN: 37 unit, 70 e2e, 75 Flutter.
+- T7-T8: backend tests written first and seen failing (9), then GREEN: 37 unit, 79 e2e. App tests were written after the code: 81 Flutter tests, analyzer clean. Each search now has an identity, because an accepted and quickly abandoned trip left two of them running. Not tried on physical phones.
+- Push notifications postponed by the user on 2026-12-22: they cannot create the Firebase project now.
+- Risk: item 4 (a trip changes driver while the previous search is still finishing).

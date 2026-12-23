@@ -68,6 +68,12 @@ enum ServiceStatus {
         _ => false,
       };
 
+  /// Before loading, another driver can still take over.
+  bool get driverCanCancel =>
+      this == ServiceStatus.driverAssigned ||
+      this == ServiceStatus.driverAccepted ||
+      this == ServiceStatus.driverArrived;
+
   /// Loaded and heading to, or at, the destination.
   bool get isDelivering => this == ServiceStatus.inTransit || this == ServiceStatus.unloading;
 

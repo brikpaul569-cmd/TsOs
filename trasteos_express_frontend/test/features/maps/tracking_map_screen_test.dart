@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:trasteos_express_frontend/core/di/injection_container.dart';
+import 'package:trasteos_express_frontend/core/enums/driver_cancel_reason.dart';
 import 'package:trasteos_express_frontend/core/enums/user_role.dart';
 import 'package:trasteos_express_frontend/core/utils/schedule_label.dart';
 import 'package:trasteos_express_frontend/features/auth/domain/entities/user_entity.dart';
@@ -24,7 +25,7 @@ class MockGetCachedUser extends Mock implements GetCachedUserUseCase {}
 void main() {
   final date = DateTime.now().add(const Duration(days: 10));
 
-  Trip trip(String status) => Trip.fromJson({
+  Trip trip(String status, [Map<String, dynamic> extra = const {}]) => Trip.fromJson({
         '_id': 's1',
         'status': status,
         'driverId': 'd1',
@@ -48,6 +49,7 @@ void main() {
             {'type': 'Nevera', 'quantity': 1},
           ],
         },
+        ...extra,
       });
 
   test('directions lead to the pickup first and to the delivery once loaded', () {
@@ -62,6 +64,7 @@ void main() {
     String status, {
     required String userId,
     Map<String, dynamic>? route,
+    Map<String, dynamic> extra = const {},
   }) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
@@ -73,7 +76,7 @@ void main() {
     await initializeDependencies();
     sl.allowReassignment = true;
     services = MockDatasource();
-    when(() => services.getById('s1')).thenAnswer((_) async => trip(status));
+    when(() => services.getById('s1')).thenAnswer((_) async => trip(status, extra));
     sl.registerSingleton<ServicesRemoteDatasource>(services);
     final maps = MockMapsDatasource();
     when(() => maps.getDirections(any(), any(), any(), any())).thenAnswer((_) async => route);
@@ -123,6 +126,84 @@ void main() {
     await show(tester, 'IN_TRANSIT', userId: 'd1');
     expect(find.text('Carrera 7'), findsOneWidget);
     expect(find.text('Calle 45'), findsNothing);
+    await close(tester);
+  });
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+  }
+
+  testWidgets('the driver collects, confirms the payment and is asked to rate', (tester) async {
+    await show(tester, 'COMPLETED', userId: 'd1', extra: {'paymentMethod': 'NEQUI'});
+    expect(find.text('Cobra al cliente'), findsOneWidget);
+    expect(find.text('Nequi'), findsOneWidget);
+    expect(find.text('Calificar al cliente'), findsNothing);
+    when(() => services.confirmPayment('s1')).thenAnswer((_) async {});
+    when(() => services.getById('s1')).thenAnswer((_) async => trip('COMPLETED', {'paidAt': '2026-12-22'}));
+    await tester.tap(find.text('Ya recibí el pago'));
+    await settle(tester);
+
+    expect(find.text('¿Cómo te fue con tu cliente?'), findsOneWidget);
+    when(() => services.rate('s1', stars: 2, tags: ['NOT_READY'], comment: '')).thenAnswer((_) async {});
+    // Praise chosen first is dropped when the rating turns into a complaint.
+    await tester.tap(find.byTooltip('5 estrellas'));
+    await settle(tester);
+    await tester.tap(find.text('Todo listo'));
+    await tester.tap(find.byTooltip('2 estrellas'));
+    await settle(tester);
+    await tester.tap(find.text('No estaba listo'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    when(() => services.getById('s1'))
+        .thenAnswer((_) async => trip('COMPLETED', {'paidAt': '2026-12-22', 'myRating': 2}));
+    await tester.ensureVisible(find.text('Enviar calificación'));
+    await settle(tester);
+    await tester.tap(find.text('Enviar calificación'));
+    await settle(tester);
+    verify(() => services.rate('s1', stars: 2, tags: ['NOT_READY'], comment: '')).called(1);
+    expect(find.text('Pago recibido'), findsOneWidget);
+    expect(find.text('Calificar al cliente'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('the client sees how to pay and can rate later', (tester) async {
+    await show(tester, 'COMPLETED', userId: 'c1', extra: {'paymentMethod': 'NEQUI'});
+    expect(find.text('Paga a tu conductor'), findsOneWidget);
+    // Opening an old trip does not interrupt with the question.
+    expect(find.textContaining('¿Cómo te fue'), findsNothing);
+    await tester.tap(find.text('Calificar al conductor'));
+    await settle(tester);
+    expect(find.text('¿Cómo te fue con Luis Mora?'), findsOneWidget);
+    await tester.tap(find.text('Ahora no'));
+    await settle(tester);
+    expect(find.text('Volver al inicio').hitTestable(), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('the driver leaves a trip with a reason', (tester) async {
+    await show(tester, 'DRIVER_ACCEPTED', userId: 'd1');
+    when(() => services.cancelAsDriver('s1', DriverCancelReason.vehicleProblem)).thenAnswer((_) async {});
+    await tester.tap(find.text('No puedo hacerlo'));
+    await settle(tester);
+    // Only once they are at the pickup.
+    expect(find.text('El cliente no apareció'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Problema con el vehículo'));
+    await settle(tester);
+    verify(() => services.cancelAsDriver('s1', DriverCancelReason.vehicleProblem)).called(1);
+    expect(find.text('Abrir'), findsOneWidget);
+    await close(tester);
+
+    await show(tester, 'LOADING', userId: 'd1');
+    expect(find.text('No puedo hacerlo'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('the client learns why the driver ended the trip', (tester) async {
+    await show(tester, 'CANCELLED', userId: 'c1', extra: {'cancelReason': 'CLIENT_NO_SHOW'});
+    expect(find.text('El conductor no te encontró en la recogida'), findsOneWidget);
     await close(tester);
   });
 

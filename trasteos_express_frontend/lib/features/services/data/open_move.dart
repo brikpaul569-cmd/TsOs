@@ -7,6 +7,7 @@ class OpenMove {
   final num totalPrice;
   final Object? vehicleType;
   final Object? helpersCount;
+  final Object? paymentMethod;
   final Map<String, dynamic> inventory;
 
   OpenMove.fromJson(Map<String, dynamic> json)
@@ -17,5 +18,6 @@ class OpenMove {
         totalPrice = json['totalPrice'] as num? ?? 0,
         vehicleType = json['vehicleType'],
         helpersCount = json['helpersCount'],
+        paymentMethod = json['paymentMethod'],
         inventory = Map<String, dynamic>.from(json['inventorySummary'] as Map? ?? const {});
 }

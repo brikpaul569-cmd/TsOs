@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/di/injection_container.dart';
+import '../../../../core/enums/driver_cancel_reason.dart';
+import '../../../../core/enums/payment_method.dart';
 import '../../../../core/enums/service_status.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_button.dart';
@@ -15,6 +17,7 @@ import '../../../../core/utils/schedule_label.dart';
 import '../../../socket/presentation/cubit/socket_cubit.dart';
 import '../../../services/data/trip.dart';
 import '../../../services/presentation/cubit/trip_cubit.dart';
+import '../../../services/presentation/widgets/rating_sheet.dart';
 import '../widgets/tracking_map_widget.dart';
 
 class TrackingMapScreen extends StatefulWidget {
@@ -32,6 +35,10 @@ class TrackingMapScreen extends StatefulWidget {
 class _TrackingMapScreenState extends State<TrackingMapScreen> {
   bool _panelExpanded = false;
 
+  /// What the last change of the trip was, for the listener.
+  bool _driverLeft = false;
+  bool _justClosed = false;
+
   @override
   Widget build(BuildContext context) {
     return MultiBlocProvider(
@@ -41,10 +48,32 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
       ],
       child: Scaffold(
         body: BlocConsumer<TripCubit, TripState>(
-          listenWhen: (previous, current) => current.error != null && current.trip != null,
-          listener: (context, state) => ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.error!), backgroundColor: AppColors.error),
-          ),
+          listenWhen: (previous, current) {
+            final before = previous.trip;
+            final now = current.trip;
+            _driverLeft = false;
+            _justClosed = false;
+            if (now == null) return false;
+            if (before != null) {
+              _driverLeft = !previous.isDriver && before.driverId != null && now.driverId == null;
+              _justClosed = _isClosed(now, current.isDriver) && !_isClosed(before, previous.isDriver);
+            }
+            return current.error != null || _driverLeft || _justClosed;
+          },
+          listener: (context, state) {
+            final messenger = ScaffoldMessenger.of(context);
+            if (state.error != null) {
+              messenger.showSnackBar(SnackBar(content: Text(state.error!), backgroundColor: AppColors.error));
+            } else if (_driverLeft) {
+              messenger.showSnackBar(SnackBar(
+                content: Text(state.trip!.status == ServiceStatus.scheduled
+                    ? 'Tu conductor no podrá ir. Otro conductor podrá reservar tu trasteo.'
+                    : 'Tu conductor no pudo seguir. Ya estamos buscando otro.'),
+              ));
+            } else if (state.trip!.myRating == null) {
+              _askRating(context);
+            }
+          },
           builder: (context, state) {
             final trip = state.trip;
             if (trip == null) {
@@ -79,7 +108,10 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                   child: _StatusPanel(
                     currentStatus: trip.status,
                     title: state.isDriver ? trip.status.driverLabel : trip.status.displayLabel,
-                    description: state.isDriver ? trip.status.driverDescription : trip.status.description,
+                    description: _descriptionOf(trip, isDriver: state.isDriver),
+                    payment: trip.status == ServiceStatus.completed
+                        ? _PaymentSummary(trip: trip, isDriver: state.isDriver)
+                        : null,
                     price: trip.totalPrice,
                     scheduledAt: trip.status.isUpcoming ? trip.scheduledAt : null,
                     contact: _contactOf(trip, isDriver: state.isDriver),
@@ -92,14 +124,12 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                             onPressed: context.read<TripCubit>().advance,
                             alternative: trip.status == ServiceStatus.booked
                                 ? ('No puedo hacerlo', () => _confirmGiveBack(context))
-                                : null,
+                                : trip.status.driverCanCancel
+                                    ? ('No puedo hacerlo', () => _confirmDriverCancel(context, trip.status))
+                                    : null,
                           )
                         : trip.status.isTerminal
-                            ? _PanelAction(
-                                label: 'Volver al inicio',
-                                isLoading: false,
-                                onPressed: () => _leave(context),
-                              )
+                            ? _closingAction(context, state)
                             : !state.isDriver && trip.status.clientCanCancel
                                 ? _PanelAction(
                                     label: 'Cancelar trasteo',
@@ -121,6 +151,55 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
   }
 }
 
+/// Nothing is left to do on the trip itself: the driver has also been paid.
+bool _isClosed(Trip trip, bool isDriver) =>
+    trip.status == ServiceStatus.completed && (!isDriver || trip.isPaid);
+
+String _descriptionOf(Trip trip, {required bool isDriver}) {
+  if (isDriver) return trip.status.driverDescription;
+  return trip.cancelReason?.clientExplanation ?? trip.status.description;
+}
+
+/// What is left once the trip ended: collect, rate and leave.
+_PanelAction _closingAction(BuildContext context, TripState state) {
+  final trip = state.trip!;
+  final leave = ('Volver al inicio', () => _leave(context));
+  if (trip.status == ServiceStatus.completed) {
+    if (state.isDriver && !trip.isPaid) {
+      return _PanelAction(
+        label: 'Ya recibí el pago',
+        isLoading: state.isUpdating,
+        onPressed: context.read<TripCubit>().confirmPayment,
+        alternative: leave,
+      );
+    }
+    if (trip.myRating == null) {
+      return _PanelAction(
+        label: state.isDriver ? 'Calificar al cliente' : 'Calificar al conductor',
+        isLoading: state.isUpdating,
+        onPressed: () => _askRating(context),
+        alternative: leave,
+      );
+    }
+  }
+  return _PanelAction(label: leave.$1, isLoading: false, onPressed: leave.$2);
+}
+
+Future<void> _askRating(BuildContext context) async {
+  final cubit = context.read<TripCubit>();
+  final messenger = ScaffoldMessenger.of(context);
+  final isDriver = cubit.state.isDriver;
+  final draft = await showRatingSheet(
+    context,
+    isDriver: isDriver,
+    name: isDriver ? null : cubit.state.trip?.driver?['name']?.toString(),
+  );
+  if (draft == null || cubit.isClosed) return;
+  if (await cubit.rate(stars: draft.stars, tags: draft.tags, comment: draft.comment)) {
+    messenger.showSnackBar(const SnackBar(content: Text('Gracias por tu calificación')));
+  }
+}
+
 /// Trips open above the home screen; without it below, go there.
 void _leave(BuildContext context) {
   final navigator = Navigator.of(context);
@@ -136,19 +215,68 @@ Widget? _contactOf(Trip trip, {required bool isDriver}) {
     if (client == null || !_driverIsCommitted(trip.status)) return null;
     return _ContactRow(
       name: client['name']?.toString() ?? 'Cliente',
+      detail: _ratingLabel(client),
       phone: client['phone']?.toString(),
       callTooltip: 'Llamar al cliente',
     );
   }
   final driver = trip.driver;
   if (driver == null) return null;
+  final rating = _ratingLabel(driver);
   final plate = (driver['vehicle'] as Map?)?['plate'] ?? driver['vehiclePlate'];
   return _ContactRow(
     name: driver['name']?.toString() ?? 'Conductor asignado',
-    detail: plate == null ? null : 'Placa: $plate',
+    detail: rating == null && plate == null
+        ? null
+        : [rating, if (plate != null) 'Placa: $plate'].nonNulls.join(' · '),
     phone: driver['phone']?.toString(),
     callTooltip: 'Llamar al conductor',
   );
+}
+
+String? _ratingLabel(Map<String, dynamic> person) =>
+    person['rating'] is num ? '${(person['rating'] as num).toStringAsFixed(1)} de 5' : null;
+
+Future<void> _confirmDriverCancel(BuildContext context, ServiceStatus status) async {
+  final cubit = context.read<TripCubit>();
+  final messenger = ScaffoldMessenger.of(context);
+  final reason = await showModalBottomSheet<DriverCancelReason>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: AppColors.surface,
+    builder: (context) => SingleChildScrollView(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('¿Por qué no puedes hacerlo?', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: AppSpacing.xs),
+          const Text('Dejarás el viaje al elegir un motivo.'),
+          const SizedBox(height: AppSpacing.sm),
+          for (final reason in DriverCancelReason.values)
+            // The server only accepts it from a driver who has arrived.
+            if (reason != DriverCancelReason.clientNoShow || status == ServiceStatus.driverArrived)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(reason.label),
+                subtitle: Text(reason.endsTrip ? 'El trasteo se cancelará' : 'Buscaremos otro conductor'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).pop(reason),
+              ),
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Seguir con el viaje')),
+        ],
+      ),
+    ),
+  );
+  if (reason == null || cubit.isClosed) return;
+  if (await cubit.cancelAsDriver(reason) && context.mounted) {
+    messenger.showSnackBar(SnackBar(
+      content: Text(reason.endsTrip ? 'Cancelaste el trasteo' : 'Dejaste el viaje. Buscaremos otro conductor.'),
+    ));
+    _leave(context);
+  }
 }
 
 Future<void> _confirmGiveBack(BuildContext context) async {
@@ -383,6 +511,7 @@ class _StatusPanel extends StatelessWidget {
   final DateTime? scheduledAt;
   final Widget? contact;
   final Widget? nextStop;
+  final Widget? payment;
 
   /// Only shown when expanded.
   final Widget? details;
@@ -398,6 +527,7 @@ class _StatusPanel extends StatelessWidget {
     this.scheduledAt,
     this.contact,
     this.nextStop,
+    this.payment,
     this.details,
     this.action,
     required this.expanded,
@@ -498,7 +628,7 @@ class _StatusPanel extends StatelessWidget {
                         children: [
                           if (scheduledAt != null)
                             AppPill(icon: Icons.event_outlined, label: scheduleLabel(scheduledAt!)),
-                          AppPill(icon: Icons.payments_outlined, label: formatCop(price)),
+                          if (payment == null) AppPill(icon: Icons.payments_outlined, label: formatCop(price)),
                           if (step >= 0)
                             AppPill(
                               icon: Icons.flag_outlined,
@@ -509,6 +639,7 @@ class _StatusPanel extends StatelessWidget {
                     ],
                   ),
                 ),
+                  if (payment != null) payment!,
                   if (contact != null) contact!.animate().fadeIn(duration: 300.ms),
                   if (nextStop != null) nextStop!,
                   if (expanded && details != null) details!,
@@ -561,6 +692,56 @@ class _StatusIcon extends StatelessWidget {
         ServiceStatus.scheduled => (Icons.event_outlined, AppColors.info),
         ServiceStatus.booked => (Icons.event_available_outlined, null),
       };
+}
+
+/// How much changes hands at the end, and how.
+class _PaymentSummary extends StatelessWidget {
+  final Trip trip;
+  final bool isDriver;
+  const _PaymentSummary({required this.trip, required this.isDriver});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final method = trip.paymentMethod;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.accent,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            trip.isPaid
+                ? 'Pago recibido'
+                : isDriver
+                    ? 'Cobra al cliente'
+                    : 'Paga a tu conductor',
+            style: text.titleSmall,
+          ),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(formatCop(trip.totalPrice), style: text.displaySmall)),
+          Row(
+            children: [
+              Icon(method.icon, size: 18, color: AppColors.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  !trip.isPaid && !isDriver && method != PaymentMethod.cash
+                      ? '${method.label}: confirma el número con tu conductor'
+                      : method.label,
+                  style: text.bodyMedium?.copyWith(color: AppColors.primary),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// What the driver has to carry, and what the client wants them to know.

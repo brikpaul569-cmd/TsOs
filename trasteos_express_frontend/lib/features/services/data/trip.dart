@@ -1,4 +1,6 @@
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../../../core/enums/driver_cancel_reason.dart';
+import '../../../core/enums/payment_method.dart';
 import '../../../core/enums/service_status.dart';
 
 /// A moving service as returned by the backend.
@@ -24,6 +26,16 @@ class Trip {
 
   /// Agreed time, or null when it was requested for right away.
   final DateTime? scheduledAt;
+  final PaymentMethod paymentMethod;
+
+  /// Whether the driver confirmed having been paid.
+  final bool isPaid;
+
+  /// Stars the signed-in user gave to the other side, or null.
+  final int? myRating;
+
+  /// Only when the driver ended the trip.
+  final DriverCancelReason? cancelReason;
 
   const Trip({
     required this.id,
@@ -39,6 +51,10 @@ class Trip {
     this.inventory = const {},
     this.notes,
     this.scheduledAt,
+    this.paymentMethod = PaymentMethod.cash,
+    this.isPaid = false,
+    this.myRating,
+    this.cancelReason,
   });
 
   factory Trip.fromJson(Map<String, dynamic> json) => Trip(
@@ -55,6 +71,10 @@ class Trip {
         inventory: json['inventory'] is Map ? Map<String, dynamic>.from(json['inventory'] as Map) : const {},
         notes: json['notes']?.toString(),
         scheduledAt: DateTime.tryParse(json['scheduledAt']?.toString() ?? '')?.toLocal(),
+        paymentMethod: PaymentMethod.fromString(json['paymentMethod']),
+        isPaid: json['paidAt'] != null,
+        myRating: (json['myRating'] as num?)?.toInt(),
+        cancelReason: DriverCancelReason.fromString(json['cancelReason']),
       );
 
   Trip copyWith({ServiceStatus? status, String? driverId, Map<String, dynamic>? driver}) => Trip(
@@ -71,6 +91,10 @@ class Trip {
         inventory: inventory,
         notes: notes,
         scheduledAt: scheduledAt,
+        paymentMethod: paymentMethod,
+        isPaid: isPaid,
+        myRating: myRating,
+        cancelReason: cancelReason,
       );
 }
 

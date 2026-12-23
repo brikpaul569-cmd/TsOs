@@ -266,6 +266,33 @@ void main() {
     expect(cubit.state.trip!.driver, isNull);
   });
 
+  test('when the driver leaves, their data and position go with them', () async {
+    when(() => datasource.getById('s1')).thenAnswer((_) async => tripWith('DRIVER_ACCEPTED'));
+    await cubit.load();
+    locations.add({'serviceId': 's1', 'coordinates': [-74.0, 4.5]});
+    expect(cubit.state.driverLocation, isNotNull);
+    when(() => datasource.getById('s1')).thenAnswer((_) async => Trip.fromJson({
+          '_id': 's1',
+          'status': 'SEARCHING_DRIVER',
+          'origin': {'coordinates': [-74.08, 4]},
+          'destination': {'coordinates': [-74.07, 4.7]},
+        }));
+    events.add({'serviceId': 's1', 'status': 'SEARCHING_DRIVER', 'event': 'driverCancelled'});
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state.trip!.status, ServiceStatus.searchingDriver);
+    expect(cubit.state.trip!.driver, isNull);
+    expect(cubit.state.driverLocation, isNull);
+  });
+
+  test('a payment confirmed after the end is still shown', () async {
+    when(() => datasource.getById('s1')).thenAnswer((_) async => tripWith('COMPLETED'));
+    await cubit.load();
+    clearInteractions(datasource);
+    events.add({'serviceId': 's1', 'status': 'COMPLETED', 'event': 'paymentReceived'});
+    await Future<void>.delayed(Duration.zero);
+    verify(() => datasource.getById('s1')).called(1);
+  });
+
   test('driver steps lead from assignment to completion', () {
     final path = <ServiceStatus>[];
     for (ServiceStatus? s = ServiceStatus.driverAssigned; s != null; s = s.nextForDriver) {

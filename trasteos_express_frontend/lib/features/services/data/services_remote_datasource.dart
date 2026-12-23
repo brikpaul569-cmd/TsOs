@@ -1,3 +1,4 @@
+import '../../../core/enums/driver_cancel_reason.dart';
 import '../../../core/enums/service_status.dart';
 import '../../../core/network/api_client.dart';
 import 'open_move.dart';
@@ -39,6 +40,19 @@ class ServicesRemoteDatasource {
 
   /// Cancels an own service. The server refuses once loading has started.
   Future<void> cancel(String id) => apiClient.dio.post('/services/$id/cancel');
+
+  /// The assigned driver leaves a trip that has not been loaded.
+  Future<void> cancelAsDriver(String id, DriverCancelReason reason) =>
+      apiClient.dio.post('/services/$id/driver-cancel', data: {'reason': reason.value});
+
+  Future<void> confirmPayment(String id) => apiClient.dio.post('/services/$id/payment-received');
+
+  Future<void> rate(String id, {required int stars, required List<String> tags, required String comment}) =>
+      apiClient.dio.post('/services/$id/rating', data: {
+        'stars': stars,
+        'tags': tags,
+        if (comment.isNotEmpty) 'comment': comment,
+      });
 
   Future<void> sendDriverLocation({
     required double latitude,

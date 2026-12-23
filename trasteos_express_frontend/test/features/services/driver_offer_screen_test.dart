@@ -29,6 +29,8 @@ void main() {
         'totalPrice': 1285000,
         'helpersCount': 2,
         'vehicleType': 'MEDIUM',
+        'paymentMethod': 'DAVIPLATA',
+        'clientRating': 4.5,
         'inventorySummary': {
           'floorOrigin': 4,
           'elevatorOrigin': false,
@@ -45,6 +47,8 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Recogida: piso 4 sin ascensor'), findsOneWidget);
     expect(find.textContaining('Entrega: piso'), findsNothing);
+    expect(find.text('Paga por Daviplata'), findsOneWidget);
+    expect(find.textContaining('4.5'), findsOneWidget);
     expect(find.text('Cama × 2'), findsOneWidget);
     expect(find.text('Objetos frágiles'), findsOneWidget);
     expect(find.text('Aceptar').hitTestable(), findsOneWidget);

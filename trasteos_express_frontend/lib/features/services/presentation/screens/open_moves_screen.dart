@@ -148,7 +148,12 @@ class _MoveCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           RoutePoints(origin: move.originArea, destination: move.destinationArea),
           const SizedBox(height: AppSpacing.md),
-          CargoPills(vehicleType: move.vehicleType, helpersCount: move.helpersCount, cargo: move.inventory),
+          CargoPills(
+            vehicleType: move.vehicleType,
+            helpersCount: move.helpersCount,
+            paymentMethod: move.paymentMethod,
+            cargo: move.inventory,
+          ),
           const SizedBox(height: AppSpacing.md),
           AppButton(label: 'Reservar', isLoading: isBooking, onPressed: onBook),
         ],

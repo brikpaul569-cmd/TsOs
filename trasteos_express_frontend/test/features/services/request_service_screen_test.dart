@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:mocktail/mocktail.dart';
@@ -30,6 +31,8 @@ void main() {
     final client = MockApiClient();
     when(() => client.dio).thenReturn(dio);
     sl.registerSingleton<ApiClient>(client);
+    FlutterSecureStorage.setMockInitialValues({});
+    sl.registerSingleton(const FlutterSecureStorage());
   });
 
   Response<dynamic> quote(int price) => Response<dynamic>(
@@ -173,11 +176,15 @@ void main() {
     await settle(tester);
     expect(find.textContaining(RegExp(r'^2 pisos: .*35\.000')), findsOneWidget);
     expect(find.text('Cama × 2'), findsOneWidget);
+    await tap(find.text('Nequi'));
 
     await tester.tap(find.text('Solicitar'));
     await settle(tester);
     final body = verify(() => dio.post<dynamic>('/services', data: captureAny(named: 'data'))).captured.single as Map;
     expect(body['notes'], 'Entrada por la calle 12');
+    expect(body['paymentMethod'], 'NEQUI');
+    // Preselected next time.
+    expect(await const FlutterSecureStorage().read(key: 'last_payment_method'), 'NEQUI');
     expect(body['inventory'], {
       'rooms': 1,
       'largeItems': [

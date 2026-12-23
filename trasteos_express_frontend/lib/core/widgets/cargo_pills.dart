@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
+import '../enums/payment_method.dart';
 import '../utils/cargo_label.dart';
 import '../utils/vehicle_label.dart';
 import 'app_badge.dart';
@@ -8,18 +9,27 @@ import 'app_badge.dart';
 class CargoPills extends StatelessWidget {
   final Object? vehicleType;
   final Object? helpersCount;
+  final Object? paymentMethod;
   final Map<dynamic, dynamic> cargo;
 
-  const CargoPills({super.key, required this.vehicleType, required this.helpersCount, required this.cargo});
+  const CargoPills({
+    super.key,
+    required this.vehicleType,
+    required this.helpersCount,
+    required this.paymentMethod,
+    required this.cargo,
+  });
 
   @override
   Widget build(BuildContext context) {
     final pickupFloor = floorLabel(cargo['floorOrigin'], cargo['elevatorOrigin']);
+    final payment = PaymentMethod.fromString(paymentMethod);
     final deliveryFloor = floorLabel(cargo['floorDestination'], cargo['elevatorDestination']);
     return Wrap(
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.sm,
       children: [
+        AppPill(icon: payment.icon, label: 'Paga ${payment.phrase}'),
         AppPill(icon: Icons.local_shipping_outlined, label: vehicleLabel(vehicleType)),
         AppPill(
           icon: Icons.people_outline,

@@ -156,9 +156,14 @@ class _DriverOfferScreenState extends State<DriverOfferScreen> {
                       const SizedBox(height: AppSpacing.lg),
                       AppCard(child: RoutePoints(origin: origin, destination: destination)),
                       const SizedBox(height: AppSpacing.md),
+                      if (widget.offerData['clientRating'] case final num rating) ...[
+                        Text('Cliente calificado con ${rating.toStringAsFixed(1)} de 5', style: text.bodyMedium),
+                        const SizedBox(height: AppSpacing.sm),
+                      ],
                       CargoPills(
                         vehicleType: widget.offerData['vehicleType'],
                         helpersCount: widget.offerData['helpersCount'],
+                        paymentMethod: widget.offerData['paymentMethod'],
                         cargo: widget.offerData['inventorySummary'] as Map? ?? const {},
                       ),
                     ],
