@@ -18,6 +18,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S12** (user, 2026-12-22): "si", in answer to: "¿Construyo ahora el envío de documentos del conductor (licencia, tarjeta de propiedad y SOAT), para que puedas verlos antes de aprobarlo?"
 - **S13** (user, 2026-12-22): "Si dale vanos por esos puntos", in answer to the offer to build, without accounts or payments, the points 2 (location with the screen off, and resuming mid-trip), 5 (sending documents back with a reason), 6 (reporting a problem to the admin), 8 (changing the phone or the vehicle from the profile) and 9 (limit of trips left: 3 in 24 hours).
 - **S14** (user, 2026-12-23): "Por ahora es dejar lo más listo posible todo no puedo probar ahorita pero que las hace falta a nivel de flujo y diseño?" and then "Si porfavor", in answer to the offer to start with the points 1 (search again or schedule when no driver was found), 2 (distances, sound and vibration in the offer), 3 (arrival time), 4 (longer history with dates), 5 (earnings of today and the week), 8 (welcome screen), 10 (4 steps instead of 9) and 11 (driver home, filled by 5).
+- **S15** (user, 2026-12-23): "Si", in answer to the offer to build the second batch on a new local branch: photos of the cargo before and after, photo of the driver, and saved and recent addresses.
 
 ## Tasks
 
@@ -38,6 +39,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T13 | S13 | inline | done on `feat/background-location` (2d87a7c): point 2 |
 | T14 | S13 | inline | done on `feat/trust-and-corrections` (e9e057d and the commit that adds this line): points 5, 6, 8 and 9 |
 | T15 | S14 | inline | done on `feat/flow-and-first-impression` (cf5ee8f server, next commit app) |
+| T16 | S15 | inline | done on `feat/photos-and-places` (2b8c21f server, next commit app) |
 
 Later phases, each to be agreed before it starts: push notifications (needs Firebase); password recovery and legal pages.
 
@@ -97,3 +99,7 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Assumptions: trips completed before this change count as earnings on their agreed or request date; earnings are the price of the trips, paid or not.
 - Not covered: the ringing on a real phone (it only compiles), and arrival times with real traffic.
 - Risk: none (new endpoint and optional fields).
+- T16: each side adds up to 6 photos before loading and 6 at the delivery (or within 24 hours); nobody can delete them, and they go away with the account of the client. The photo of the driver is one more reviewed document (`PHOTO`), shown to their clients unless it was sent back. Saved addresses live in the account; recent ones come from past trips. File storage moved to its own class without changing how documents are stored.
+- Backend tests seen failing first (5), then GREEN: 43 unit, 116 e2e, 127 Flutter tests; analyzer and tsc clean; the full trip passes (4:15) and covers the cargo photos and the photo of the driver. App tests were written after the code.
+- Not covered: the real camera, a real S3 bucket, and automatic removal of old photos. Drivers approved before this change are not asked for their photo. A photo is lost if Android closes the app behind the camera; it has to be taken again.
+- Risk: item 2 (who can see private photos and addresses, and their removal).
