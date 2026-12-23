@@ -36,6 +36,9 @@ class _AppBinding extends LiveTestWidgetsFlutterBinding {
 
 class _Gps extends GeolocatorPlatform {
   @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) => const Stream.empty();
+
+  @override
   Future<bool> isLocationServiceEnabled() async => true;
 
   @override

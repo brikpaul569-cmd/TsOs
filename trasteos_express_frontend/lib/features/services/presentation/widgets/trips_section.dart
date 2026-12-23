@@ -19,7 +19,10 @@ import '../../data/trip.dart';
 class TripsSection extends StatefulWidget {
   final bool showHistory;
 
-  const TripsSection({super.key, this.showHistory = false});
+  /// Told after every successful load.
+  final ValueChanged<List<Trip>>? onLoaded;
+
+  const TripsSection({super.key, this.showHistory = false, this.onLoaded});
 
   @override
   State<TripsSection> createState() => _TripsSectionState();
@@ -66,6 +69,7 @@ class _TripsSectionState extends State<TripsSection> with RouteAware {
           _trips = trips;
           _failed = false;
         });
+        widget.onLoaded?.call(trips);
       }
     } catch (_) {
       // Keeps whatever is on screen.

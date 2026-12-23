@@ -18,6 +18,7 @@ import '../../../maps/presentation/widgets/home_map_widget.dart';
 import '../../../maps/presentation/widgets/search_bar_widget.dart';
 import '../../../auth/domain/entities/user_entity.dart';
 import '../../../location/driver_location_publisher.dart';
+import '../../../services/data/trip.dart';
 import '../../../services/presentation/widgets/trips_section.dart';
 import '../widgets/home_shell.dart';
 
@@ -247,6 +248,7 @@ class _DriverContent extends StatefulWidget {
 
 class _DriverContentState extends State<_DriverContent> {
   bool _isUpdatingAvailability = false;
+  bool _onTrip = false;
   final _location = sl<DriverLocationPublisher>();
   @override
   void initState() {
@@ -264,12 +266,26 @@ class _DriverContentState extends State<_DriverContent> {
     if (!mounted) return;
     // They may have gone offline while the permission dialog was open.
     final auth = context.read<AuthCubit>().state;
-    if (auth is! Authenticated || auth.user.available != true) return;
+    if (auth is! Authenticated || (auth.user.available != true && !_onTrip)) return;
     if (problem == null) {
       _location.start();
     } else {
       _showMessage(problem);
     }
+  }
+
+  /// The client follows the driver on the map during the whole trip, also if the app was closed meanwhile.
+  Future<void> _onTrips(List<Trip> trips) async {
+    final wasOnTrip = _onTrip;
+    _onTrip = trips.any((trip) => trip.status.isActive);
+    if (_onTrip == wasOnTrip) return;
+    if (_onTrip) return _startPublishing();
+
+    // The server makes them available again when a trip ends.
+    final auth = context.read<AuthCubit>();
+    await auth.refreshUser();
+    final state = auth.state;
+    if (mounted && !_onTrip && state is Authenticated && state.user.available != true) _location.stop();
   }
 
   void _showMessage(String message) => ScaffoldMessenger.of(context).showSnackBar(
@@ -295,7 +311,7 @@ class _DriverContentState extends State<_DriverContent> {
     if (nextValue) {
       context.read<SocketCubit>().connectAndJoinDriver(userId);
       _location.start();
-    } else {
+    } else if (!_onTrip) {
       _location.stop();
     }
   }
@@ -370,7 +386,7 @@ class _DriverContentState extends State<_DriverContent> {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        const TripsSection(),
+        TripsSection(onLoaded: _onTrips),
       ],
     );
   }

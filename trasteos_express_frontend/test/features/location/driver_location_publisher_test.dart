@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:mocktail/mocktail.dart';
@@ -8,6 +9,27 @@ class MockDatasource extends Mock implements ServicesRemoteDatasource {}
 
 class FakeGeolocator extends Fake implements GeolocatorPlatform {
   LocationPermission permission = LocationPermission.whileInUse;
+  final background = StreamController<Position>.broadcast(sync: true);
+  LocationSettings? settings;
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
+    settings = locationSettings;
+    return background.stream;
+  }
+
+  Position at(double latitude) => Position(
+        latitude: latitude,
+        longitude: -74.08,
+        timestamp: DateTime(2026),
+        accuracy: 1,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+      );
 
   @override
   Future<bool> isLocationServiceEnabled() async => true;
@@ -19,18 +41,7 @@ class FakeGeolocator extends Fake implements GeolocatorPlatform {
   Future<LocationPermission> requestPermission() async => permission;
 
   @override
-  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) async => Position(
-        latitude: 4.6,
-        longitude: -74.08,
-        timestamp: DateTime(2026),
-        accuracy: 1,
-        altitude: 0,
-        altitudeAccuracy: 0,
-        heading: 0,
-        headingAccuracy: 0,
-        speed: 0,
-        speedAccuracy: 0,
-      );
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) async => at(4.6);
 }
 
 void main() {
@@ -62,6 +73,30 @@ void main() {
     publisher.stop();
     await tester.pump(DriverLocationPublisher.interval * 2);
     verifyNever(send);
+  });
+
+  testWidgets('goes on behind other apps with a visible notice, until stopped', (tester) async {
+    publisher.start();
+    await tester.pump();
+    final settings = geolocator.settings! as AndroidSettings;
+    expect(settings.foregroundNotificationConfig!.enableWakeLock, isTrue);
+    expect(geolocator.background.hasListener, isTrue);
+
+    geolocator.background.add(geolocator.at(4.7));
+    await tester.pump(DriverLocationPublisher.interval);
+    verify(() => datasource.sendDriverLocation(
+          latitude: 4.7,
+          longitude: any(named: 'longitude'),
+          heading: any(named: 'heading'),
+          speed: any(named: 'speed'),
+        )).called(1);
+
+    // Losing the signal must not end the updates.
+    geolocator.background.addError(Exception('no signal'));
+    expect(geolocator.background.hasListener, isTrue);
+
+    publisher.stop();
+    expect(geolocator.background.hasListener, isFalse);
   });
 
   testWidgets('a failed request does not stop the next ones', (tester) async {

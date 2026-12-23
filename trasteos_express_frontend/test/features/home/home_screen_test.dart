@@ -17,8 +17,12 @@ import 'package:trasteos_express_frontend/features/auth/domain/usecases/get_cach
 import 'package:trasteos_express_frontend/features/auth/presentation/cubit/auth_cubit.dart';
 import 'package:trasteos_express_frontend/features/home/presentation/screens/home_screen.dart';
 import 'package:trasteos_express_frontend/features/maps/presentation/widgets/search_bar_widget.dart';
+import 'package:trasteos_express_frontend/features/location/driver_location_publisher.dart';
 import 'package:trasteos_express_frontend/features/services/data/services_remote_datasource.dart';
+import 'package:trasteos_express_frontend/features/services/data/trip.dart';
 import 'package:trasteos_express_frontend/features/socket/data/socket_service.dart';
+
+class MockLocation extends Mock implements DriverLocationPublisher {}
 
 class MockDatasource extends Mock implements ServicesRemoteDatasource {}
 
@@ -54,8 +58,9 @@ const driver = UserEntity(
 
 void main() {
   late MockAuthRemote remote;
+  late MockLocation location;
 
-  Future<void> showHome(WidgetTester tester, UserEntity user, {SocketService? socket}) async {
+  Future<void> showHome(WidgetTester tester, UserEntity user, {SocketService? socket, List<Trip> trips = const []}) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -67,8 +72,12 @@ void main() {
     when(() => remote.getMe()).thenThrow(const ServerException(message: 'Sin conexión'));
     sl.registerSingleton<AuthRemoteDatasource>(remote);
     final datasource = MockDatasource();
-    when(() => datasource.list()).thenAnswer((_) async => []);
+    when(() => datasource.list()).thenAnswer((_) async => trips);
     sl.registerSingleton<ServicesRemoteDatasource>(datasource);
+    location = MockLocation();
+    when(() => location.isFailing).thenReturn(ValueNotifier(false));
+    when(() => location.ensurePermission()).thenAnswer((_) async => null);
+    sl.registerSingleton<DriverLocationPublisher>(location);
     if (socket != null) sl.registerSingleton<SocketService>(socket);
     final getCachedUser = MockGetCachedUser();
     when(() => getCachedUser()).thenAnswer((_) async => Right(user));
@@ -98,6 +107,23 @@ void main() {
     expect(find.text('No disponible').hitTestable(), findsOneWidget);
     expect(find.text('ABC123 · Furgón'), findsOneWidget);
     expect(find.text('4.8'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a driver who reopens the app mid-trip shares the location again', (tester) async {
+    final running = Trip.fromJson(const {
+      '_id': 's1', 'status': 'IN_TRANSIT', 'driverId': 'd1', 'totalPrice': 1, //
+      'originAddress': 'A', 'destinationAddress': 'B',
+      'origin': {'type': 'Point', 'coordinates': [-74.08, 4.6]},
+      'destination': {'type': 'Point', 'coordinates': [-74.07, 4.7]},
+    });
+    await showHome(tester, driver, trips: [running]);
+    verify(() => location.start()).called(1);
+    await tester.pumpWidget(const SizedBox());
+
+    await sl.reset();
+    await showHome(tester, driver);
+    verifyNever(() => location.start());
     await tester.pumpWidget(const SizedBox());
   });
 
