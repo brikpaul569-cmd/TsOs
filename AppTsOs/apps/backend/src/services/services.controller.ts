@@ -6,6 +6,7 @@ import { DriverCancelDto } from './dto/driver-cancel.dto';
 import { DriverResponseDto } from './dto/driver-response.dto';
 import { QuoteServiceDto } from './dto/quote-service.dto';
 import { RateServiceDto } from './dto/rate-service.dto';
+import { RetrySearchDto } from './dto/retry-search.dto';
 import { SearchDriversDto } from './dto/search-drivers.dto';
 import { UpdateDriverLocationDto } from './dto/update-driver-location.dto';
 import { CreateReportDto } from './dto/report.dto';
@@ -204,6 +205,15 @@ export class ServicesController {
   @UseGuards(JwtAuthGuard)
   async rate(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser, @Body() rateServiceDto: RateServiceDto) {
     return this.ratingsService.rate(await this.servicesService.findOne(id), user, rateServiceDto);
+  }
+
+  @Post(':id/retry')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Volver a buscar conductor, o programarlo, cuando no se encontró ninguno' })
+  @ApiResponse({ status: 409, description: 'No terminó por falta de conductor, o fue hace más de un día' })
+  @UseGuards(JwtAuthGuard)
+  retry(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser, @Body() { scheduledAt }: RetrySearchDto) {
+    return this.servicesService.retrySearch(id, user, scheduledAt);
   }
 
   @Post(':id/report')

@@ -661,6 +661,81 @@ describe('Trasteos API (e2e)', () => {
       });
     });
 
+    describe('a search that found nobody', () => {
+      const FAR = { type: 'Point', coordinates: [-60, -10] };
+      const retry = (id: string, session: Session, body: object = {}) => call('POST', `/services/${id}/retry`, session, body);
+      const details = async (id: string) => (await call('GET', `/services/${id}`, client)).body;
+      const until = async (id: string, status: string) => {
+        for (let i = 0; i < 60; i += 1) {
+          if ((await details(id)).status === status) return;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        throw new Error(`never ${status}`);
+      };
+      const notFound = async () => {
+        const { body } = await call('POST', '/services', client, serviceBody({ origin: FAR, destination: FAR }));
+        await call('POST', `/services/${body._id}/start-driver-search`, client);
+        await until(body._id, 'NO_DRIVERS_AVAILABLE');
+        return body._id as string;
+      };
+
+      it('starts again at the same price, once', async () => {
+        const id = await notFound();
+        expect((await retry(id, otherClient)).status).toBe(403);
+        const { totalPrice } = await details(id);
+        await db.models.Service.updateOne({ _id: id }, { $set: { origin: ORIGIN, scheduledAt: new Date() } });
+        const both = await Promise.all([retry(id, client), retry(id, client)]);
+        expect(both.map((r) => r.status)).toEqual([200, 200]);
+        await new Promise((r) => setTimeout(r, 300));
+        const again = await details(id);
+        expect(again).toMatchObject({ status: 'SEARCHING_DRIVER', totalPrice });
+        expect(again.scheduledAt).toBeUndefined();
+        expect(again.assignment.offeredDriverIds).toHaveLength(2);
+        expect((await respond(id, driverA)).status).toBe(201);
+        expect((await retry(id, client)).status).toBe(409);
+        await call('POST', `/services/${id}/cancel`, client);
+        expect((await retry(id, client)).status).toBe(409);
+      });
+
+      it('can wait for another date instead', async () => {
+        const id = await notFound();
+        const scheduledAt = new Date(Date.now() + 24 * 36e5).toISOString();
+        expect((await retry(id, client, { scheduledAt: new Date(Date.now() + 6e4).toISOString() })).status).toBe(400);
+        expect((await retry(id, client, { scheduledAt })).status).toBe(200);
+        expect(await details(id)).toMatchObject({ status: 'SCHEDULED', scheduledAt });
+        await call('POST', `/services/${id}/cancel`, client);
+      });
+
+      it('is asked for again, with today\'s price, after a day', async () => {
+        const id = await notFound();
+        await db.models.Service.updateOne(
+          { _id: id }, { $set: { updatedAt: new Date(Date.now() - 25 * 36e5) } }, { timestamps: false });
+        expect((await retry(id, client)).status).toBe(409);
+      });
+    });
+
+    it('tells drivers how far the pickup and the delivery are', async () => {
+      const socket = await connect(driverA);
+      await socket.emitWithAck('joinDriver', driverA.id);
+      const offer = new Promise<any>((resolve) => socket.once('driver:offerReceived', resolve));
+      const id = await offerTrip();
+      expect(await offer).toMatchObject({
+        pickupDistanceMeters: expect.any(Number), distanceInKm: expect.any(Number), estimatedMinutes: expect.any(Number),
+      });
+      expect((await offer).distanceInKm).toBeGreaterThan(0);
+      await call('POST', `/services/${id}/cancel`, client);
+    });
+
+    it('records when a trip was completed', async () => {
+      const id = await offerTrip();
+      await respond(id, driverA);
+      for (const status of ['DRIVER_ARRIVED', 'LOADING', 'IN_TRANSIT', 'UNLOADING', 'COMPLETED']) {
+        await setStatus(id, driverA, status);
+      }
+      const { body } = await call('GET', `/services/${id}`, client);
+      expect(Date.now() - Date.parse(body.completedAt)).toBeLessThan(5000);
+    });
+
     describe('cancellation by the driver', () => {
       const giveUp = (id: string, driver: Session, reason: string) =>
         call('POST', `/services/${id}/driver-cancel`, driver, { reason });

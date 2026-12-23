@@ -41,6 +41,11 @@ export interface DriverOfferPayload {
   destinationAddress?: string;
   vehicleType?: string;
   totalPrice?: number;
+  /** In a straight line from where the driver is. */
+  pickupDistanceMeters?: number;
+  /** Of the move itself, as quoted. Absent for those requested before it was stored. */
+  distanceInKm?: number;
+  estimatedMinutes?: number;
   paymentMethod?: PaymentMethod;
   /** Average given by other drivers. Absent while the client has none. */
   clientRating?: number;

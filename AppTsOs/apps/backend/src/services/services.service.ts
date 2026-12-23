@@ -96,6 +96,12 @@ const SCHEDULING = {
   maxReturnsPerDay: 3,
 };
 
+/** Ended without anybody to do it: the client may ask again. */
+const NOT_FOUND_STATUSES: ServiceStatus[] = [ServiceStatus.NO_DRIVERS_AVAILABLE, ServiceStatus.CANCELED_BY_TIMEOUT];
+
+/** The price is kept when asking again, so not for long. */
+const RETRY_WINDOW_MS = 24 * HOUR_MS;
+
 /** Accepted trips a driver may leave in a day. After that, no requests until some time passes. */
 const MAX_TRIPS_LEFT_PER_DAY = 3;
 
@@ -245,15 +251,9 @@ export class ServicesService implements OnModuleInit {
 
   async create(userId: string, createServiceDto: CreateServiceDto): Promise<Service> {
     const { scheduledAt } = createServiceDto;
-    if (scheduledAt) {
-      const notice = new Date(scheduledAt).getTime() - Date.now();
-      // Written so that an unreadable date (NaN) is rejected too.
-      if (!(notice >= SCHEDULING.minNoticeMs && notice <= SCHEDULING.maxNoticeMs)) {
-        throw new BadRequestException('Programa el trasteo entre 2 horas y 60 días después de este momento');
-      }
-    }
+    if (scheduledAt) this.assertNotice(scheduledAt);
     // The client's totalPrice is never trusted; the fare is always computed here.
-    const { estimatedPrice } = await this.quote({
+    const { estimatedPrice, distanceInKm, estimatedMinutes } = await this.quote({
       origin: createServiceDto.origin,
       destination: createServiceDto.destination,
       vehicleType: createServiceDto.vehicleType,
@@ -267,6 +267,8 @@ export class ServicesService implements OnModuleInit {
     const created = await this.serviceModel.create({
       ...createServiceDto,
       totalPrice: estimatedPrice,
+      distanceInKm,
+      estimatedMinutes,
       userId,
       status: scheduledAt ? ServiceStatus.SCHEDULED : ServiceStatus.CREATED,
     });
@@ -280,6 +282,49 @@ export class ServicesService implements OnModuleInit {
       throw err;
     }
     return created;
+  }
+
+  private assertNotice(scheduledAt: string): void {
+    const notice = new Date(scheduledAt).getTime() - Date.now();
+    // Written so that an unreadable date (NaN) is rejected too.
+    if (!(notice >= SCHEDULING.minNoticeMs && notice <= SCHEDULING.maxNoticeMs)) {
+      throw new BadRequestException('Programa el trasteo entre 2 horas y 60 días después de este momento');
+    }
+  }
+
+  /** Nobody took it: looks again right away, or leaves it open for another date. */
+  async retrySearch(id: string, actor: AuthenticatedUser, scheduledAt?: string): Promise<Service> {
+    const service = await this.findOne(id);
+    if (!isServiceOwner(actor, service)) {
+      throw new ForbiddenException('Only the client who requested this service can search again');
+    }
+    if (scheduledAt) this.assertNotice(scheduledAt);
+    const expected = {
+      status: { $in: NOT_FOUND_STATUSES }, updatedAt: { $gt: fromNow(-RETRY_WINDOW_MS) },
+    };
+    if (scheduledAt) {
+      const scheduled = await this.serviceModel.findOneAndUpdate(
+        { _id: id, ...expected },
+        { $set: { status: ServiceStatus.SCHEDULED, scheduledAt }, $unset: { nextSearchAt: 1, assignment: 1 } },
+        { new: true },
+      ).exec();
+      if (scheduled) {
+        this.servicesGateway.broadcastServiceUpdate(id, { serviceId: id, status: ServiceStatus.SCHEDULED });
+        return scheduled;
+      }
+    } else {
+      const searching = await this.launchSearch(id, expected, { $unset: { scheduledAt: 1, nextSearchAt: 1 } });
+      if (searching) return searching;
+    }
+    // Asked twice, the first one already did it.
+    const current = await this.findOne(id);
+    const wanted = scheduledAt ? ServiceStatus.SCHEDULED : ServiceStatus.SEARCHING_DRIVER;
+    if (current.status === wanted) return current;
+    throw new ConflictException(
+      NOT_FOUND_STATUSES.includes(normalizeServiceStatus(current.status))
+        ? 'Pasó más de un día y el precio pudo cambiar. Solicita el trasteo de nuevo'
+        : 'Este trasteo ya no está buscando conductor',
+    );
   }
 
   async quote(quoteServiceDto: QuoteServiceDto): Promise<QuoteResponse> {
@@ -553,6 +598,8 @@ export class ServicesService implements OnModuleInit {
       destinationArea: areaOf(service.destinationAddress),
       vehicleType: service.vehicleType,
       totalPrice: service.totalPrice,
+      distanceInKm: service.distanceInKm,
+      estimatedMinutes: service.estimatedMinutes,
       paymentMethod: service.paymentMethod,
       helpersCount: service.helpersCount,
       inventorySummary: this.summarizeInventory(service),
@@ -768,6 +815,7 @@ export class ServicesService implements OnModuleInit {
         $set: {
           status: nextStatus,
           ...(nextStatus === ServiceStatus.DRIVER_ACCEPTED ? { acceptedAt: new Date() } : {}),
+          ...(nextStatus === ServiceStatus.COMPLETED && currentStatus !== nextStatus ? { completedAt: new Date() } : {}),
           ...(nextStatus === ServiceStatus.CANCELLED && currentStatus !== nextStatus
             ? { cancelledBy: actor.role, cancelledAt: new Date() }
             : {}),
@@ -1462,6 +1510,9 @@ export class ServicesService implements OnModuleInit {
           destinationAddress: service.destinationAddress,
           vehicleType: service.vehicleType,
           totalPrice: service.totalPrice,
+          pickupDistanceMeters: Math.round(driver.distanceInMeters),
+          distanceInKm: service.distanceInKm,
+          estimatedMinutes: service.estimatedMinutes,
           paymentMethod: service.paymentMethod,
           clientRating,
           helpersCount: service.helpersCount,

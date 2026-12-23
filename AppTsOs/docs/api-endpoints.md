@@ -34,6 +34,7 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /services/:id/start-driver-search` | Dueño y admin | Inicia la búsqueda por radios. Repetirla no abre una segunda |
 | `POST /services/:id/driver-response` | Conductor con oferta | `accept` (boolean). Solo un conductor puede ganar el servicio |
 | `PATCH /services/:id/status` | Conductor asignado y admin | Avanza el viaje. 409 si el estado cambió entretanto |
+| `POST /services/:id/retry` | Dueño | Cuando no se encontró conductor: busca de nuevo, o lo programa si lleva `scheduledAt`. Mantiene el precio; 409 si pasó más de un día |
 | `GET /services/open` | Conductor aprobado | Trasteos programados sin conductor que su vehículo puede hacer. Solo muestra la vía principal y la localidad o municipio reconocidos, sin cliente ni notas |
 | `POST /services/:id/book` | Conductor aprobado | Reserva un trasteo programado. 409 si ya no está disponible o hay otra reserva a menos de 4 horas |
 | `DELETE /services/:id/book` | Conductor que lo reservó | Lo devuelve a la lista. No podrá volver a reservarlo, y con 3 devoluciones en 24 horas no podrá reservar otros. 409 si ya empezó |
@@ -84,7 +85,7 @@ La conexión exige el JWT en `auth.token`. El cliente se une con `joinService` (
 
 - Sala del servicio: `serviceUpdated`, `driverAssigned`, `driverAccepted`, `driverArrived`, `loadingStarted`, `inTransit`, `unloadingStarted`, `serviceCompleted`, `driverLocation` (incluye `serviceId`), `service:batchExpanded`, `service:noDriversAvailable`, `service:canceledByTimeout`.
 - `serviceUpdated` incluye en `event` lo que pasó: `driverCancelled`, `cancelledByDriver`, `paymentReceived`, `bookingReturned`.
-- Sala del conductor: `serviceUpdated` con `event: cancelledByClient` si el cliente cancela, `driver:offerReceived`, `driver:offerExpired`, `driver:offerTaken`, `driver:availabilityChanged`.
+- Sala del conductor: `serviceUpdated` con `event: cancelledByClient` si el cliente cancela, `driver:offerReceived` (con `pickupDistanceMeters`, `distanceInKm` y `estimatedMinutes`), `driver:offerExpired`, `driver:offerTaken`, `driver:availabilityChanged`.
 
 ## Prueba automática del viaje completo
 

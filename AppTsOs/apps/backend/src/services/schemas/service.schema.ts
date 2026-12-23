@@ -145,6 +145,16 @@ export class Service extends Document {
   @Prop({ type: String, enum: PaymentMethod, default: PaymentMethod.CASH })
   paymentMethod: PaymentMethod;
 
+  /** Of the route, as quoted. */
+  @Prop({ required: false })
+  distanceInKm?: number;
+
+  @Prop({ required: false })
+  estimatedMinutes?: number;
+
+  @Prop({ required: false })
+  completedAt?: Date;
+
   /** When the driver confirmed having been paid. */
   @Prop({ required: false })
   paidAt?: Date;
