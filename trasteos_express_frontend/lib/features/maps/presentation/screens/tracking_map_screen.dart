@@ -107,7 +107,11 @@ class _TrackingMapScreenState extends State<TrackingMapScreen> {
                   right: 0,
                   child: _StatusPanel(
                     currentStatus: trip.status,
-                    title: state.isDriver ? trip.status.driverLabel : trip.status.displayLabel,
+                    title: trip.status == ServiceStatus.completed
+                        ? '¡Trasteo completado!'
+                        : state.isDriver
+                            ? trip.status.driverLabel
+                            : trip.status.displayLabel,
                     description: _descriptionOf(trip, isDriver: state.isDriver),
                     payment: trip.status == ServiceStatus.completed
                         ? _PaymentSummary(trip: trip, isDriver: state.isDriver)
@@ -156,6 +160,14 @@ bool _isClosed(Trip trip, bool isDriver) =>
     trip.status == ServiceStatus.completed && (!isDriver || trip.isPaid);
 
 String _descriptionOf(Trip trip, {required bool isDriver}) {
+  if (trip.status == ServiceStatus.completed) {
+    return switch ((isDriver, trip.isPaid, trip.myRating != null)) {
+      (true, false, _) => 'Cobra y confirma que recibiste el pago',
+      (false, false, false) => 'Solo falta pagar y calificar',
+      (_, _, false) => 'Cuéntanos cómo te fue',
+      _ => 'Gracias por usar Trasteos Express',
+    };
+  }
   if (isDriver) return trip.status.driverDescription;
   return trip.cancelReason?.clientExplanation ?? trip.status.description;
 }
@@ -215,27 +227,23 @@ Widget? _contactOf(Trip trip, {required bool isDriver}) {
     if (client == null || !_driverIsCommitted(trip.status)) return null;
     return _ContactRow(
       name: client['name']?.toString() ?? 'Cliente',
-      detail: _ratingLabel(client),
+      rating: client['rating'] as num?,
       phone: client['phone']?.toString(),
       callTooltip: 'Llamar al cliente',
     );
   }
   final driver = trip.driver;
   if (driver == null) return null;
-  final rating = _ratingLabel(driver);
-  final plate = (driver['vehicle'] as Map?)?['plate'] ?? driver['vehiclePlate'];
+  final vehicle = driver['vehicle'] as Map?;
   return _ContactRow(
     name: driver['name']?.toString() ?? 'Conductor asignado',
-    detail: rating == null && plate == null
-        ? null
-        : [rating, if (plate != null) 'Placa: $plate'].nonNulls.join(' · '),
+    rating: driver['rating'] as num?,
+    plate: (vehicle?['plate'] ?? driver['vehiclePlate'])?.toString(),
+    vehicle: [vehicle?['brand'] ?? driver['vehicleBrand'], vehicle?['model']].nonNulls.join(' '),
     phone: driver['phone']?.toString(),
     callTooltip: 'Llamar al conductor',
   );
 }
-
-String? _ratingLabel(Map<String, dynamic> person) =>
-    person['rating'] is num ? '${(person['rating'] as num).toStringAsFixed(1)} de 5' : null;
 
 Future<void> _confirmDriverCancel(BuildContext context, ServiceStatus status) async {
   final cubit = context.read<TripCubit>();
@@ -537,6 +545,9 @@ class _StatusPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final step = _ServiceStepper._steps.indexWhere((s) => s.$1 == currentStatus);
+    // Once it ended there is no progress to follow, only the payment and the rating.
+    final done = currentStatus == ServiceStatus.completed;
+    final expanded = this.expanded && !done;
     var dragged = 0.0;
     return Container(
       // Leaves part of the map in sight; the content scrolls inside.
@@ -554,7 +565,7 @@ class _StatusPanel extends StatelessWidget {
           // Handle + header ────────────────────────────────────────────────
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => onExpand(!expanded),
+            onTap: done ? null : () => onExpand(!expanded),
             // Uses the distance, so slow drags count as much as quick ones.
             onVerticalDragStart: (_) => dragged = 0,
             onVerticalDragUpdate: (drag) => dragged += drag.delta.dy,
@@ -570,7 +581,7 @@ class _StatusPanel extends StatelessWidget {
                     width: 36,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: AppColors.border,
+                      color: done ? Colors.transparent : AppColors.border,
                       borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
                     ),
                   ),
@@ -594,13 +605,14 @@ class _StatusPanel extends StatelessWidget {
                           ],
                         ),
                       ),
-                      Icon(
-                        expanded
-                            ? Icons.keyboard_arrow_down
-                            : Icons.keyboard_arrow_up,
-                        color: AppColors.textTertiary,
-                        semanticLabel: expanded ? 'Ocultar los pasos' : 'Ver los pasos',
-                      ),
+                      if (!done)
+                        Icon(
+                          expanded
+                              ? Icons.keyboard_arrow_down
+                              : Icons.keyboard_arrow_up,
+                          color: AppColors.textTertiary,
+                          semanticLabel: expanded ? 'Ocultar los pasos' : 'Ver los pasos',
+                        ),
                     ],
                   ),
                 ],
@@ -613,7 +625,7 @@ class _StatusPanel extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                Padding(
+                if (!done) Padding(
                   padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -628,7 +640,7 @@ class _StatusPanel extends StatelessWidget {
                         children: [
                           if (scheduledAt != null)
                             AppPill(icon: Icons.event_outlined, label: scheduleLabel(scheduledAt!)),
-                          if (payment == null) AppPill(icon: Icons.payments_outlined, label: formatCop(price)),
+                          AppPill(icon: Icons.payments_outlined, label: formatCop(price)),
                           if (step >= 0)
                             AppPill(
                               icon: Icons.flag_outlined,
@@ -854,14 +866,24 @@ class _NextStop extends StatelessWidget {
 /// Name and phone of the other side of the trip, with a button to call.
 class _ContactRow extends StatelessWidget {
   final String name;
-  final String? detail;
+  final num? rating;
+  final String? plate;
+  final String vehicle;
   final String? phone;
   final String callTooltip;
 
-  const _ContactRow({required this.name, required this.phone, required this.callTooltip, this.detail});
+  const _ContactRow({
+    required this.name,
+    required this.phone,
+    required this.callTooltip,
+    this.rating,
+    this.plate,
+    this.vehicle = '',
+  });
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
       padding: const EdgeInsets.all(12),
@@ -877,13 +899,56 @@ class _ContactRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Colors.white)),
-                if (detail != null || phone != null)
-                  Text(
-                    [detail, phone].nonNulls.join(' · '),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.accent),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleSmall?.copyWith(color: Colors.white),
+                      ),
+                    ),
+                    if (rating != null)
+                      Semantics(
+                        label: 'Calificación ${rating!.toStringAsFixed(1)} de 5',
+                        excludeSemantics: true,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(width: AppSpacing.sm),
+                            const Icon(Icons.star_rounded, color: AppColors.accent, size: 16),
+                            const SizedBox(width: 2),
+                            Text(rating!.toStringAsFixed(1), style: text.bodySmall?.copyWith(color: AppColors.accent)),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                if (phone != null)
+                  Text(phone!, maxLines: 1, style: text.bodySmall?.copyWith(color: AppColors.accent)),
+                // What the client looks for in the street.
+                if (plate != null || vehicle.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (plate != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
+                          child: Text(
+                            plate!,
+                            semanticsLabel: 'Placa $plate',
+                            style: text.titleMedium?.copyWith(color: AppColors.primary, letterSpacing: 1.5),
+                          ),
+                        ),
+                      if (vehicle.isNotEmpty) Text(vehicle, style: text.bodySmall?.copyWith(color: Colors.white)),
+                    ],
                   ),
+                ],
               ],
             ),
           ),

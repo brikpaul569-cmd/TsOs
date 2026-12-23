@@ -5,6 +5,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:trasteos_express_frontend/core/config/app_constants.dart';
+import 'package:trasteos_express_frontend/core/errors/exceptions.dart';
+import 'package:trasteos_express_frontend/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:trasteos_express_frontend/features/auth/data/models/user_model.dart';
 import 'package:trasteos_express_frontend/core/di/injection_container.dart';
 import 'package:trasteos_express_frontend/core/enums/user_role.dart';
 import 'package:trasteos_express_frontend/features/auth/domain/entities/user_entity.dart';
@@ -16,6 +20,8 @@ import 'package:trasteos_express_frontend/features/services/data/services_remote
 import 'package:trasteos_express_frontend/features/socket/data/socket_service.dart';
 
 class MockDatasource extends Mock implements ServicesRemoteDatasource {}
+
+class MockAuthRemote extends Mock implements AuthRemoteDatasource {}
 
 class MockSocketService extends Mock implements SocketService {}
 
@@ -46,6 +52,8 @@ const driver = UserEntity(
 );
 
 void main() {
+  late MockAuthRemote remote;
+
   Future<void> showHome(WidgetTester tester, UserEntity user, {SocketService? socket}) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
@@ -54,6 +62,9 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     await initializeDependencies();
     sl.allowReassignment = true;
+    remote = MockAuthRemote();
+    when(() => remote.getMe()).thenThrow(const ServerException(message: 'Sin conexión'));
+    sl.registerSingleton<AuthRemoteDatasource>(remote);
     final datasource = MockDatasource();
     when(() => datasource.list()).thenAnswer((_) async => []);
     sl.registerSingleton<ServicesRemoteDatasource>(datasource);
@@ -92,12 +103,40 @@ void main() {
 
     await tester.tap(find.text('Perfil'));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Cerrar sesión').hitTestable(), findsOneWidget);
+    // Without connection, what was saved stays.
     expect(find.text('Luis Mora'), findsOneWidget);
+    expect(find.text('4.8 de 5'), findsOneWidget);
+    expect(find.text('ABC123 · Furgón').hitTestable(), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('No disponible').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the profile brings the current rating, answers questions and signs out', (tester) async {
+    await showHome(tester, client);
+    await sl<FlutterSecureStorage>().write(key: AppConstants.jwtStorageKey, value: 't');
+    when(() => remote.getMe()).thenAnswer((_) async => UserModel.fromJson(const {
+          'id': 'c1', 'name': 'Ana Ruiz', 'email': 'e', 'phone': 'p', 'role': 'USER', 'rating': 4.5, //
+        }));
+    await tester.tap(find.text('Perfil'));
+    await tester.pump();
+    expect(find.text('Aún sin calificaciones'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('4.5 de 5'), findsOneWidget);
+    expect(find.text('Vehículo'), findsNothing);
+
+    await tester.ensureVisible(find.text('¿Puedo cancelar?'));
+    await tester.pump();
+    await tester.tap(find.text('¿Puedo cancelar?'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('hasta que empiecen a cargar'), findsOneWidget);
+    await tester.ensureVisible(find.text('Cerrar sesión'));
+    await tester.pump();
+    expect(find.text('Cerrar sesión').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

@@ -171,6 +171,10 @@ void main() {
   testWidgets('the client sees how to pay and can rate later', (tester) async {
     await show(tester, 'COMPLETED', userId: 'c1', extra: {'paymentMethod': 'NEQUI'});
     expect(find.text('Paga a tu conductor'), findsOneWidget);
+    // It ended: no steps to follow.
+    expect(find.text('¡Trasteo completado!'), findsOneWidget);
+    expect(find.textContaining('Paso '), findsNothing);
+    expect(find.text('Completado'), findsNothing);
     // Opening an old trip does not interrupt with the question.
     expect(find.textContaining('¿Cómo te fue'), findsNothing);
     await tester.tap(find.text('Calificar al conductor'));

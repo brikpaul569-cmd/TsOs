@@ -132,6 +132,13 @@ class AuthCubit extends Cubit<AuthState> {
     );
   }
 
+  /// Brings what may have changed since the sign-in. Without connection, what is on screen stays.
+  Future<void> refreshUser() async {
+    final result = await authRepository.getCurrentUser();
+    if (isClosed || state is! Authenticated) return;
+    result.fold((_) {}, (user) => emit(Authenticated(user)));
+  }
+
   /// Retorna mensaje de error o null si fue exitoso.
   Future<String?> updateDriverAvailability(bool available) async {
     if (state is! Authenticated) return 'Sesión no válida';

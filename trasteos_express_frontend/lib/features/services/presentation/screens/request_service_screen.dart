@@ -642,13 +642,15 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
     final q = _quoteResult!;
     final distanceInKm = (q['distanceInKm'] as num?)?.toStringAsFixed(1) ?? '0';
     final estimatedMinutes = q['estimatedMinutes'] ?? 0;
-    final baseFare = q['baseFare'] ?? 0;
-    final peakHourSurcharge = q['peakHourSurcharge'] ?? 0;
-    final helpersCount = q['helpersCount'] ?? 0;
-    final helperFare = q['helperFare'] ?? 0;
+    final total = q['estimatedPrice'] as num? ?? 0;
+    final peak = q['peakHourSurcharge'] as num? ?? 0;
+    final helpersCount = q['helpersCount'] as num? ?? 0;
+    final helperFare = q['helperFare'] as num? ?? 0;
+    final helpers = helpersCount * helperFare;
     final stairsFloors = q['stairsFloors'] as num? ?? 0;
     final stairsSurcharge = q['stairsSurcharge'] as num? ?? 0;
     final largeItems = largeItemLabels(_largeItemList);
+    final extras = [if (stairsSurcharge > 0) 'escaleras', if (peak > 0) 'hora pico'];
 
     return AppCard(
       child: Column(
@@ -659,29 +661,43 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
           const Divider(),
           const SizedBox(height: AppSpacing.md),
           if (_scheduledAt != null) _summaryRow(Icons.event_outlined, 'Fecha', scheduleLabel(_scheduledAt!)),
-          _summaryRow(Icons.local_shipping_outlined, 'Vehículo', vehicleLabel(_vehicleType)),
-          _summaryRow(Icons.route_outlined, 'Distancia', '$distanceInKm km'),
-          _summaryRow(Icons.schedule_outlined, 'Tiempo estimado', '$estimatedMinutes min'),
-          _summaryRow(Icons.paid_outlined, 'Tarifa base', formatCop(baseFare as num)),
           _summaryRow(
-            Icons.group_outlined,
-            'Ayudantes',
-            helpersCount == 0 ? 'Ninguno' : '$helpersCount × ${formatCop(helperFare as num)}',
+            Icons.local_shipping_outlined,
+            'Vehículo',
+            [
+              vehicleLabel(_vehicleType),
+              if (helpersCount > 0) '$helpersCount ${helpersCount == 1 ? 'ayudante' : 'ayudantes'}',
+            ].join(' · '),
           ),
-          if (stairsSurcharge > 0)
-            _summaryRow(
-              Icons.stairs_outlined,
-              'Escaleras',
-              '$stairsFloors ${stairsFloors == 1 ? 'piso' : 'pisos'}: + ${formatCop(stairsSurcharge)}',
-            ),
-          if (peakHourSurcharge > 0)
-            _summaryRow(Icons.trending_up_outlined, 'Hora pico', '+ ${formatCop(peakHourSurcharge as num)}'),
+          _summaryRow(Icons.route_outlined, 'Recorrido', '$distanceInKm km · $estimatedMinutes min'),
           _summaryRow(
             Icons.inventory_2_outlined,
             'Inventario',
             '$_rooms ${_rooms == 1 ? 'habitación' : 'habitaciones'}, $_boxes ${_boxes == 1 ? 'caja' : 'cajas'}',
           ),
           if (largeItems.isNotEmpty) _summaryRow(Icons.chair_outlined, 'Grandes', largeItems.join(', ')),
+          const SizedBox(height: AppSpacing.sm),
+          const Divider(),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.zero,
+            shape: const Border(),
+            title: Text('Detalle del precio', style: Theme.of(context).textTheme.titleSmall),
+            // An extra charge is said even while the detail is closed.
+            subtitle: extras.isEmpty ? null : Text('Incluye ${extras.join(' y ')}'),
+            children: [
+              _summaryRow(Icons.paid_outlined, 'Transporte', formatCop(total - helpers - stairsSurcharge - peak)),
+              if (helpers > 0)
+                _summaryRow(Icons.group_outlined, 'Ayudantes', '$helpersCount × ${formatCop(helperFare)}'),
+              if (stairsSurcharge > 0)
+                _summaryRow(
+                  Icons.stairs_outlined,
+                  'Escaleras',
+                  '$stairsFloors ${stairsFloors == 1 ? 'piso' : 'pisos'}: ${formatCop(stairsSurcharge)}',
+                ),
+              if (peak > 0) _summaryRow(Icons.trending_up_outlined, 'Hora pico', formatCop(peak)),
+            ],
+          ),
         ],
       ),
     );
@@ -701,7 +717,6 @@ class _RequestServiceScreenState extends State<RequestServiceScreen> {
             children: [
               for (final method in PaymentMethod.values)
                 ChoiceChip(
-                  avatar: Icon(method.icon, size: 18, color: AppColors.primary),
                   label: Text(method.label),
                   selected: method == _payment,
                   showCheckmark: false,

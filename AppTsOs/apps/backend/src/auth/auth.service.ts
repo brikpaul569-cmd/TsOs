@@ -8,6 +8,7 @@ import { UserRole, AuthUserResponse, AuthResponse } from '@trasteos/shared';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDriverDto } from './dto/register-driver.dto';
 import { RegisterUserDto } from './dto/register-user.dto';
+import { AuthenticatedUser } from './interfaces/authenticated-user.interface';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
 import { User } from '../users/schemas/user.schema';
 
@@ -86,6 +87,15 @@ export class AuthService {
     }
 
     return this.buildAuthResponse(user);
+  }
+
+  /** The token only holds who they are; everything else may have changed since they signed in. */
+  async profile(actor: AuthenticatedUser): Promise<AuthUserResponse & AuthenticatedUser> {
+    const user = await this.userModel.findById(actor.userId).exec();
+    if (!user) {
+      throw new UnauthorizedException('Tu cuenta ya no existe');
+    }
+    return { ...this.toUserResponse(user), userId: actor.userId };
   }
 
   private async ensureEmailIsAvailable(email: string): Promise<void> {

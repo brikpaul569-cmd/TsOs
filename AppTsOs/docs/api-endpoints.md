@@ -19,7 +19,7 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /auth/register` | Público | `name`, `email`, `password`, `phone`. 409 si el correo ya existe |
 | `POST /auth/register-driver` | Público | Lo anterior más `vehicle` (`plate`, `brand`, `model`), `vehicleType`, `vehicleColor`, `cargoCapacity`. Queda pendiente de aprobación |
 | `POST /auth/login` | Público | Devuelve `accessToken` y `user` |
-| `GET /auth/me` | Sesión | Datos contenidos en el token |
+| `GET /auth/me` | Sesión | Perfil actual, con los mismos campos que `user` al iniciar sesión, más `userId` |
 
 ## Servicios
 

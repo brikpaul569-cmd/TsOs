@@ -756,6 +756,12 @@ describe('Trasteos API (e2e)', () => {
         expect(JSON.stringify((await call('GET', `/services/${first}`, driverA)).body)).not.toContain('Muy bien');
         expect((await call('GET', `/services/${first}`, driverA)).body.myRating).toBe(3);
 
+        // Their own profile shows it too, without signing in again.
+        const profile = (await call('GET', '/auth/me', client)).body;
+        expect(profile).toMatchObject({ id: client.id, userId: client.id, email: 'client@test.co', role: 'USER', rating: 3 });
+        expect(JSON.stringify(profile)).not.toContain('passwordHash');
+        expect((await call('GET', '/auth/me')).status).toBe(401);
+
         const next = await offerTrip();
         await respond(next, driverA);
         expect((await call('GET', `/services/${next}`, driverA)).body.client.rating).toBe(3);

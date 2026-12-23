@@ -12,6 +12,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S6**: the client lists large items and leaves notes. The driver sees floors and large items before accepting, and the notes only afterwards, since they may hold personal details. Large items do not change the price.
 - **S7** (user, 2026-12-22): "si porfa" to: "Con anticipación (recomendado): el cliente reserva y los conductores ven los trasteos programados y los aceptan días antes." Assumptions: 2 hours to 60 days ahead; priced for the time of the move; approved drivers with a suitable vehicle see an open list without exact address, client or notes; a booking does not take the driver off the market; two bookings of one driver are at least 4 hours apart; the driver can start up to 3 hours before and can give the booking back; without a driver 45 minutes before, the normal search runs every 5 minutes until 30 minutes past the time.
 - **S8** (user, 2026-12-22): "puedes basarte en el flujo de uber masomenos ?", in answer to: payment method (cash, Nequi or Daviplata, chosen by the client, seen by the driver before accepting, receipt confirmed by the driver; paid directly between them), driver cancellation with a reason while the app looks for another driver, and mutual rating with stars and an optional comment. Assumptions: a no-show or a move that is not as described ends the trip; a vehicle or personal problem also takes the driver offline; rating can be skipped and is not editable.
+- **S9** (user, 2026-12-22): "si dale", in answer to: clean up the end of the trip (it said completed three times), make the plate stand out on the driver card, shorten the request summary with the price detail folded, and complete the profile. Photos, welcome screen and dark mode are left for later; account deletion is its own task.
 
 ## Tasks
 
@@ -25,6 +26,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T6 | S7 | inline | done, in the commit that adds this line: app date choice, open list for drivers, booked trips |
 | T7 | S8 | inline | done, cdc135b: backend payment method, driver cancellation, rating |
 | T8 | S8 | inline | done, in the commit that adds this line: app payment choice, end of trip, driver cancellation, rating |
+| T9 | S9 | inline | done, in the commit that adds this line: end of trip, driver card, request summary, profile with rating, vehicle and help |
 
 Later phases, each to be agreed before it starts: push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
 
@@ -52,3 +54,5 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Open decision for the user: no limit on how many immediate trips a driver may accept and leave in a day.
 - Risk: item 4 (registry of overlapping searches).
 - Review of 7ed9798..eb1755c (resilience, reliability): one blocker, a driver given the trip back by an admin could not leave it again, reproduced and fixed in 219d091, approved and acknowledged. Accepted: if the server stops halfway through a driver cancellation, a repeated request does not redo the remaining steps.
+- T9 on `feat/design-polish`: `GET /auth/me` returned only the token's data, so the rating shown was the one from the sign-in; it now returns the current profile and keeps `userId`, `email` and `role`. The price detail adds up to the total (the old "Tarifa base" left out distance and time). Tests written with the code, not run red. GREEN: 37 unit, 81 e2e, 82 Flutter. Seen only in rendered captures, not on a phone.
+- Risk: none (`/auth/me` only gains fields and nothing used it yet; it answers 401 if the account no longer exists).

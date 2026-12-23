@@ -174,7 +174,14 @@ void main() {
       'stairsSurcharge': 35000,
     }));
     await settle(tester);
+    expect(find.text('Mediano · 1 ayudante'), findsOneWidget);
+    // The extra charge is announced even before opening the detail, which adds up to the total.
+    expect(find.text('Incluye escaleras'), findsOneWidget);
+    expect(find.textContaining('35.000'), findsNothing);
+    await tap(find.text('Detalle del precio'));
     expect(find.textContaining(RegExp(r'^2 pisos: .*35\.000')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^1 × .*45\.000')), findsOneWidget);
+    expect(find.textContaining('180.000'), findsOneWidget);
     expect(find.text('Cama × 2'), findsOneWidget);
     await tap(find.text('Nequi'));
 

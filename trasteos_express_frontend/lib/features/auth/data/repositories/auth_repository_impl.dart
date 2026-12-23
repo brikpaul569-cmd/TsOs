@@ -112,6 +112,10 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<Either<Failure, UserEntity>> getCurrentUser() async {
     try {
       final userModel = await remoteDatasource.getMe();
+      if (await secureStorage.read(key: AppConstants.jwtStorageKey) == null) {
+        // They signed out meanwhile: saving it would bring the session back.
+        return const Left(CacheFailure(message: 'No hay sesión guardada'));
+      }
       await secureStorage.write(
         key: AppConstants.userStorageKey,
         value: jsonEncode(userModel.toJson()),

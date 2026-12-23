@@ -1,19 +1,81 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/config/app_theme.dart';
+import '../../../../core/utils/vehicle_label.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../auth/domain/entities/user_entity.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
 
-class ProfileTab extends StatelessWidget {
+/// Answers must match what the backend allows.
+const _clientHelp = [
+  (
+    '¿Cómo pago?',
+    'Le pagas directamente a tu conductor al terminar, en efectivo, por Nequi o por Daviplata. '
+        'La app no te cobra nada.',
+  ),
+  (
+    '¿Puedo cancelar?',
+    'Sí, sin costo, hasta que empiecen a cargar tus cosas. Después, háblalo con tu conductor.',
+  ),
+  (
+    '¿Y si mi conductor no puede ir?',
+    'Buscamos otro sin que tengas que pedirlo de nuevo. Si falta tiempo para la fecha, '
+        'otros conductores podrán reservarlo.',
+  ),
+  (
+    '¿Por qué cambia el precio con los pisos?',
+    'Si pides ayudantes y no hay ascensor, se suma un valor por cada piso y ayudante. '
+        'Lo ves en el detalle del precio antes de solicitar.',
+  ),
+];
+
+const _driverHelp = [
+  (
+    '¿Por qué no recibo solicitudes?',
+    'Revisa que estés disponible, con la app abierta y la ubicación encendida. '
+        'Tu cuenta también debe estar aprobada.',
+  ),
+  (
+    '¿Cómo me pagan?',
+    'El cliente te paga directamente al terminar. Antes de aceptar ves el valor y si paga en efectivo, '
+        'por Nequi o por Daviplata.',
+  ),
+  (
+    '¿Qué hago si no puedo seguir con un viaje?',
+    'Antes de cargar, toca «No puedo hacerlo» y elige el motivo. Casi siempre buscaremos otro conductor.',
+  ),
+  (
+    '¿Cómo funcionan los trasteos programados?',
+    'Los reservas con anticipación y puedes salir desde 3 horas antes. '
+        'Si devuelves 3 viajes en 24 horas, no podrás reservar otro hasta que pase ese tiempo.',
+  ),
+];
+
+class ProfileTab extends StatefulWidget {
   final UserEntity user;
   const ProfileTab({super.key, required this.user});
 
   @override
+  State<ProfileTab> createState() => _ProfileTabState();
+}
+
+class _ProfileTabState extends State<ProfileTab> {
+  @override
+  void initState() {
+    super.initState();
+    // The rating and the approval change while the session stays open.
+    context.read<AuthCubit>().refreshUser();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final user = widget.user;
     final text = Theme.of(context).textTheme;
+    final rating = user.rating ?? 0;
+    final vehicle = [user.vehicle?.brand ?? user.vehicleBrand, user.vehicle?.model].nonNulls.join(' ');
+    final plate = user.vehicle?.plate ?? user.vehiclePlate;
     return SafeArea(
       bottom: false,
       child: SingleChildScrollView(
@@ -38,12 +100,36 @@ class ProfileTab extends StatelessWidget {
                           user.isDriver ? 'Conductor' : 'Cliente',
                           style: text.bodyMedium?.copyWith(color: AppColors.textPrimary),
                         ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Row(
+                          children: [
+                            const Icon(Icons.star_rounded, size: 20, color: AppColors.primary),
+                            const SizedBox(width: AppSpacing.xs),
+                            Flexible(
+                              child: Text(
+                                rating > 0 ? '${rating.toStringAsFixed(1)} de 5' : 'Aún sin calificaciones',
+                                style: text.titleSmall,
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
                 ],
               ),
             ),
+            if (user.isDriver && !user.isApproved) ...[
+              const SizedBox(height: AppSpacing.md),
+              const AppCard(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  leading: Icon(Icons.hourglass_top_outlined, color: AppColors.warning),
+                  title: Text('Tu cuenta está en revisión'),
+                  subtitle: Text('Podrás recibir viajes cuando la aprobemos.'),
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             AppCard(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
@@ -59,6 +145,30 @@ class ProfileTab extends StatelessWidget {
                     title: const Text('Teléfono'),
                     subtitle: Text(user.phone),
                   ),
+                  if (user.isDriver)
+                    ListTile(
+                      leading: const Icon(Icons.local_shipping_outlined),
+                      title: Text(vehicle.isEmpty ? 'Tu vehículo' : vehicle),
+                      subtitle: Text([plate, vehicleLabel(user.vehicleType)].nonNulls.join(' · ')),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Text('Ayuda', style: text.titleLarge),
+            const SizedBox(height: AppSpacing.sm),
+            AppCard(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Column(
+                children: [
+                  for (final (question, answer) in user.isDriver ? _driverHelp : _clientHelp)
+                    ExpansionTile(
+                      shape: const Border(),
+                      title: Text(question, style: text.titleSmall),
+                      childrenPadding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.md),
+                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                      children: [Text(answer, style: text.bodyMedium)],
+                    ),
                 ],
               ),
             ),

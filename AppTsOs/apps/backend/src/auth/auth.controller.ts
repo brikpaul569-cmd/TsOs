@@ -40,11 +40,11 @@ export class AuthController {
 
   @Get('me')
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Obtener datos del usuario autenticado' })
+  @ApiOperation({ summary: 'Obtener el perfil actual del usuario autenticado' })
   @ApiResponse({ status: 200, description: 'Usuario autenticado encontrado' })
   @UseGuards(JwtAuthGuard)
-  me(@CurrentUser() user: AuthenticatedUser | undefined) {
-    return user ?? null;
+  me(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.profile(user);
   }
 
   @Get('admin-check')
