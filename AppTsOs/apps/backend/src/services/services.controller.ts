@@ -1,4 +1,8 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, StreamableFile, UploadedFile, UseGuards, UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import * as multer from 'multer';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AssignDriverDto } from './dto/assign-driver.dto';
 import { CreateServiceDto } from './dto/create-service.dto';
@@ -13,6 +17,8 @@ import { CreateReportDto } from './dto/report.dto';
 import { RatingsService } from './ratings.service';
 import { ReportsService } from './reports.service';
 import { ServicesService } from './services.service';
+import { TripPhotosService } from './trip-photos.service';
+import { MAX_PHOTO_BYTES } from '../storage/file-storage';
 import { UpdateServiceStatusDto } from './dto/update-service-status.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -30,6 +36,7 @@ export class ServicesController {
     private readonly servicesService: ServicesService,
     private readonly ratingsService: RatingsService,
     private readonly reportsService: ReportsService,
+    private readonly tripPhotosService: TripPhotosService,
   ) {}
 
   @Post('search-drivers')
@@ -143,11 +150,43 @@ export class ServicesController {
   @UseGuards(JwtAuthGuard)
   async findOne(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     const details = await this.servicesService.getServiceDetails(id, user);
-    const [myRating, reported] = await Promise.all([
+    const [myRating, reported, photos] = await Promise.all([
       this.ratingsService.starsGivenBy(user.userId, id),
       this.reportsService.isOpen(id, user.userId),
+      this.tripPhotosService.list(id),
     ]);
-    return { ...details, myRating, reported };
+    return { ...details, myRating, reported, photos };
+  }
+
+  @Post(':id/photos')
+  @ApiOperation({ summary: 'Agregar una foto de la carga, al cargar o al entregar' })
+  @ApiResponse({ status: 409, description: 'No es el momento, o ya se agregaron 6' })
+  @UseGuards(JwtAuthGuard)
+  @UseInterceptors(FileInterceptor('file', { storage: multer.memoryStorage(), limits: { fileSize: MAX_PHOTO_BYTES } }))
+  addPhoto(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.tripPhotosService.add(id, user, file?.buffer);
+  }
+
+  @Get(':id/photos/:photoId')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Ver una foto de la carga' })
+  @UseGuards(JwtAuthGuard)
+  async getPhoto(@Param('id') id: string, @Param('photoId') photoId: string, @CurrentUser() user: AuthenticatedUser) {
+    const { content, type } = await this.tripPhotosService.read(id, photoId, user);
+    return new StreamableFile(content, { type });
+  }
+
+  @Get(':id/driver-photo')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Ver la foto del conductor de este trasteo' })
+  @UseGuards(JwtAuthGuard)
+  async getDriverPhoto(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    const { content, type } = await this.tripPhotosService.readDriver(id, user);
+    return new StreamableFile(content, { type });
   }
 
   @Patch(':id/status')

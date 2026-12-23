@@ -1,5 +1,6 @@
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { DocumentKind } from '@trasteos/shared';
+import { FileStorage } from '../storage/file-storage';
 import { UsersService } from './users.service';
 
 describe('UsersService documents in S3', () => {
@@ -31,7 +32,7 @@ describe('UsersService documents in S3', () => {
       updateOne,
     };
     const config = { get: (key: string) => ({ AWS_S3_BUCKET: 'my.docs', AWS_REGION: 'sa-east-1' })[key] };
-    service = new UsersService(userModel as any, {} as any, config as any);
+    service = new UsersService(userModel as any, {} as any, new FileStorage(config as any));
   });
 
   afterEach(() => jest.restoreAllMocks());

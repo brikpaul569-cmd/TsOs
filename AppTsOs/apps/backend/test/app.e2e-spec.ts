@@ -1296,6 +1296,131 @@ describe('Trasteos API (e2e)', () => {
       await db.collection('users').deleteOne({ email: 'corrections@test.co' });
     });
 
+    describe('photos of the cargo', () => {
+      const add = (id: string, who: Session, content: Buffer = PHOTO) => {
+        const form = new FormData();
+        form.append('file', new Blob([new Uint8Array(content)]), 'foto.jpg');
+        return fetch(`${baseUrl}/services/${id}/photos`, {
+          method: 'POST', headers: { Authorization: `Bearer ${who.token}` }, body: form,
+        });
+      };
+      const photosOf = async (id: string, who = client) => (await call('GET', `/services/${id}`, who)).body.photos;
+      const view = (id: string, photo: string, who: Session) =>
+        fetch(`${baseUrl}/services/${id}/photos/${photo}`, { headers: { Authorization: `Bearer ${who.token}` } });
+
+      // A driver on a trip cannot do much else.
+      afterEach(() => trips().updateMany({ driverId: driver.id }, { $set: { status: 'COMPLETED' } }));
+
+      it('are taken by both sides before and after, and seen only by them and the admin', async () => {
+        const id = await tripWith({ status: 'LOADING' });
+        expect((await add(id, driver)).status).toBe(201);
+        await trips().updateOne({ _id: id }, { $set: { status: 'IN_TRANSIT' } });
+        expect((await add(id, driver)).status).toBe(409);
+        await trips().updateOne({ _id: id }, { $set: { status: 'COMPLETED', completedAt: new Date() } });
+        expect((await add(id, client)).status).toBe(201);
+        const photos = await photosOf(id);
+        expect(photos).toEqual([
+          { id: expect.any(String), stage: 'BEFORE', byDriver: true, takenAt: expect.any(String) },
+          { id: expect.any(String), stage: 'AFTER', byDriver: false, takenAt: expect.any(String) },
+        ]);
+        for (const who of [client, driver, admin]) {
+          const seen = await view(id, photos[0].id, who);
+          expect(seen.status).toBe(200);
+          expect(seen.headers.get('cache-control')).toBe('no-store');
+          expect(Buffer.from(await seen.arrayBuffer())).toEqual(PHOTO);
+        }
+        expect((await view(id, photos[0].id, otherClient)).status).toBe(403);
+        expect((await view(id, 'nope', client)).status).toBe(404);
+        expect((await add(id, otherClient)).status).toBe(403);
+        expect((await add(id, admin)).status).toBe(403);
+        expect((await add(id, driver, Buffer.from('<script>'))).status).toBe(400);
+
+        await trips().updateOne({ _id: id }, { $set: { completedAt: new Date(Date.now() - 25 * 36e5) } });
+        expect((await add(id, client)).status).toBe(409);
+        // Where they are stored is nobody's business.
+        const everything = JSON.stringify([(await call('GET', '/services', client)).body, (await call('GET', `/services/${id}`, client)).body]);
+        expect(everything).not.toContain('evidence');
+      });
+
+      it('are up to 6 per side and stage, even when sent at once', async () => {
+        const id = await tripWith({ status: 'DRIVER_ARRIVED' });
+        const sent = await Promise.all(Array.from({ length: 8 }, () => add(id, driver)));
+        expect(sent.map((r) => r.status).sort()).toEqual([...Array(6).fill(201), 409, 409]);
+        expect((await add(id, client)).status).toBe(201);
+        expect(await photosOf(id)).toHaveLength(7);
+      });
+
+      it('go away with the account of the client', async () => {
+        const owner = await register('user', 'photographed@test.co');
+        const { body } = await call('POST', '/services', owner, serviceBody());
+        const set = (changes: object) => trips().updateOne({ _id: body._id }, { $set: changes });
+        await set({ driverId: driver.id, status: 'LOADING' });
+        await add(body._id, driver);
+        const [{ id }] = await photosOf(body._id, driver);
+        const files = () => require('fs').readdirSync('uploads').filter((name: string) => name.includes(id));
+        expect(files()).toHaveLength(1);
+        await set({ status: 'COMPLETED', completedAt: new Date() });
+        expect((await call('POST', '/account/delete', owner, { password: PASSWORD })).status).toBe(200);
+        expect(files()).toHaveLength(0);
+        expect(await photosOf(body._id, driver)).toEqual([]);
+        expect((await add(body._id, driver)).status).toBe(409);
+        expect(await photosOf(body._id, driver)).toEqual([]);
+      });
+    });
+
+    describe('photo of the driver', () => {
+      const photo = (id: string, who: Session) =>
+        fetch(`${baseUrl}/services/${id}/driver-photo`, { headers: { Authorization: `Bearer ${who.token}` } });
+
+      it('is shown to the client of the trip unless it was sent back', async () => {
+        const id = await tripWith({ status: 'DRIVER_ACCEPTED' });
+        const summary = async () => (await call('GET', `/services/${id}`, client)).body.driver;
+        expect((await summary()).photoAt).toBeUndefined();
+        expect((await photo(id, client)).status).toBe(404);
+
+        const sent = await send('PHOTO');
+        const { uploadedAt } = sent.find((d: any) => d.kind === 'PHOTO');
+        expect((await summary()).photoAt).toBe(uploadedAt);
+        const seen = await photo(id, client);
+        expect(seen.status).toBe(200);
+        expect(Buffer.from(await seen.arrayBuffer())).toEqual(PHOTO);
+        expect((await photo(id, otherClient)).status).toBe(403);
+        expect(JSON.stringify(await summary())).not.toContain('uploads');
+
+        await call('PATCH', `/drivers/${driver.id}/documents/PHOTO`, admin, { problem: 'BLURRY', uploadedAt });
+        expect((await summary()).photoAt).toBeUndefined();
+        expect((await photo(id, client)).status).toBe(404);
+
+        await trips().updateOne({ _id: id }, { $set: { status: 'COMPLETED' } });
+        await db.models.User.updateOne({ _id: driver.id }, { $set: { documents: [] } });
+      });
+    });
+
+    describe('saved places', () => {
+      const place = (address: string) => ({ address, latitude: 4.65, longitude: -74.06 });
+      const save = (who: Session | undefined, places: unknown) => call('PUT', '/account/places', who, { places });
+
+      it('are kept in the account, and only there', async () => {
+        const owner = await register('user', 'places@test.co');
+        expect((await call('GET', '/account/places', owner)).body).toEqual([]);
+        const places = [place('Calle 45 # 13-20'), place('Carrera 7 # 60-10')];
+        expect(await save(owner, places)).toMatchObject({ status: 200, body: places });
+        expect((await call('GET', '/account/places', owner)).body).toEqual(places);
+        expect((await call('GET', '/account/places', client)).body).toEqual([]);
+        expect(JSON.stringify((await call('GET', '/auth/me', owner)).body)).not.toContain('Calle 45');
+
+        expect((await save(undefined, places)).status).toBe(401);
+        expect((await save(owner, Array.from({ length: 11 }, () => place('x')))).status).toBe(400);
+        expect((await save(owner, [{ ...place('x'), latitude: 100 }])).status).toBe(400);
+        expect((await save(owner, [place('x'.repeat(301))])).status).toBe(400);
+        expect((await save(owner, 'x')).status).toBe(400);
+
+        await call('POST', '/account/delete', owner, { password: PASSWORD });
+        const [left] = (await db.collection('users').find({}).toArray()).filter((u) => String(u._id) === owner.id);
+        expect(left.places).toBeUndefined();
+      });
+    });
+
     describe('documents sent back', () => {
       const review = (session: Session, body: unknown) =>
         call('PATCH', `/drivers/${driver.id}/documents/SOAT`, session, body);

@@ -12,6 +12,7 @@ import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 import { ServicesGateway } from './services.gateway';
 import { ServicesService } from './services.service';
+import { TripPhotosService } from './trip-photos.service';
 import { ServicesController } from './services.controller';
 
 @Module({
@@ -27,7 +28,7 @@ import { ServicesController } from './services.controller';
     AuthModule,
   ],
   controllers: [ServicesController, ReportsController],
-  providers: [ServicesService, RatingsService, ReportsService, ServicesGateway],
-  exports: [ServicesService, RatingsService, ReportsService, ServicesGateway],
+  providers: [ServicesService, RatingsService, ReportsService, TripPhotosService, ServicesGateway],
+  exports: [ServicesService, RatingsService, ReportsService, TripPhotosService, ServicesGateway],
 })
 export class ServicesModule {}

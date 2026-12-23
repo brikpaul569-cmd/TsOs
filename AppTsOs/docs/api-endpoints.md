@@ -34,6 +34,9 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /services/:id/start-driver-search` | Dueño y admin | Inicia la búsqueda por radios. Repetirla no abre una segunda |
 | `POST /services/:id/driver-response` | Conductor con oferta | `accept` (boolean). Solo un conductor puede ganar el servicio |
 | `PATCH /services/:id/status` | Conductor asignado y admin | Avanza el viaje. 409 si el estado cambió entretanto |
+| `POST /services/:id/photos` | Cliente y conductor del viaje | Foto de la carga (`file`, JPG o PNG, 10 MB). `BEFORE` en `DRIVER_ARRIVED` y `LOADING`; `AFTER` en `UNLOADING` y hasta 24 horas después de `COMPLETED`. Máximo 6 por persona y momento; no se pueden borrar. `GET /services/:id` las lista en `photos` |
+| `GET /services/:id/photos/:photoId` | Participantes y admin | La foto, sin caché |
+| `GET /services/:id/driver-photo` | Participantes y admin | Foto del conductor, sin caché. 404 si no la envió o se le pidió otra. `driver.photoAt` dice si hay |
 | `POST /services/:id/retry` | Dueño | Cuando no se encontró conductor: busca de nuevo, o lo programa si lleva `scheduledAt`. Mantiene el precio; 409 si pasó más de un día |
 | `GET /services/open` | Conductor aprobado | Trasteos programados sin conductor que su vehículo puede hacer. Solo muestra la vía principal y la localidad o municipio reconocidos, sin cliente ni notas |
 | `POST /services/:id/book` | Conductor aprobado | Reserva un trasteo programado. 409 si ya no está disponible o hay otra reserva a menos de 4 horas |

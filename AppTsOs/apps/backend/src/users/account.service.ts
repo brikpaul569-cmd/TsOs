@@ -9,6 +9,7 @@ import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interfa
 import { RatingsService } from '../services/ratings.service';
 import { ReportsService } from '../services/reports.service';
 import { ServicesService } from '../services/services.service';
+import { TripPhotosService } from '../services/trip-photos.service';
 import { User } from './schemas/user.schema';
 import { UsersService } from './users.service';
 
@@ -26,12 +27,23 @@ export class AccountService {
     private readonly servicesService: ServicesService,
     private readonly ratingsService: RatingsService,
     private readonly reportsService: ReportsService,
+    private readonly tripPhotosService: TripPhotosService,
   ) {}
 
   async changePhone(userId: string, phone: string): Promise<{ phone: string }> {
     const { matchedCount } = await this.userModel.updateOne({ _id: userId, deletedAt: null }, { $set: { phone } });
     if (!matchedCount) throw new NotFoundException('User not found');
     return { phone };
+  }
+
+  async places(userId: string) {
+    return (await this.userModel.findById(userId).select('places').lean().exec())?.places ?? [];
+  }
+
+  async savePlaces(userId: string, places: NonNullable<User['places']>) {
+    const { matchedCount } = await this.userModel.updateOne({ _id: userId, deletedAt: null }, { $set: { places } });
+    if (!matchedCount) throw new NotFoundException('User not found');
+    return places;
   }
 
   async delete({ userId, role }: AuthenticatedUser, password: string): Promise<{ deleted: true }> {
@@ -90,6 +102,7 @@ export class AccountService {
         },
         $unset: {
           phone: 1, vehicle: 1, vehicleType: 1, vehiclePlate: 1, vehicleBrand: 1, vehicleColor: 1, cargoCapacity: 1, reservedAt: 1,
+          places: 1,
         },
       },
     );
@@ -97,6 +110,7 @@ export class AccountService {
     await this.servicesService.eraseTraces(userId);
     await this.ratingsService.eraseComments(userId);
     await this.reportsService.eraseDetails(userId);
+    await this.tripPhotosService.erase(userId);
     await this.usersService.deleteDocuments(userId);
     await this.userModel.updateOne({ _id: userId }, { $set: { erasedAt: new Date() } });
   }

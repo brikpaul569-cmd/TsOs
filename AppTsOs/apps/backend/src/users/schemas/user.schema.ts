@@ -106,6 +106,10 @@ export class User extends Document {
     problem?: DocumentProblem;
   }>;
 
+  /** Addresses the user chose to keep. Only sent to them. */
+  @Prop({ type: [{ _id: false, address: String, latitude: Number, longitude: Number }], default: undefined, select: false })
+  places?: { address: string; latitude: number; longitude: number }[];
+
   @Prop({
     type: {
       type: String,

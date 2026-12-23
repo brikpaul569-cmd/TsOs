@@ -1191,7 +1191,7 @@ export class ServicesService implements OnModuleInit {
 
   private async getDriverSummary(driverId: string) {
     const driver = Types.ObjectId.isValid(driverId)
-      ? await this.userModel.findById(driverId).select('name phone vehicle rating').lean().exec()
+      ? await this.userModel.findById(driverId).select('name phone vehicle rating documents').lean().exec()
       : null;
     return {
       driverId,
@@ -1199,6 +1199,8 @@ export class ServicesService implements OnModuleInit {
       phone: driver?.phone,
       vehicle: driver?.vehicle,
       rating: driver?.rating || undefined,
+      // Changes with the photo, so the app knows when to ask for it again.
+      photoAt: driver?.documents?.find(({ kind, problem }) => kind === DocumentKind.PHOTO && !problem)?.uploadedAt,
     };
   }
 

@@ -47,30 +47,10 @@ export class ServiceInventory {
   elevatorDestination?: boolean;
 }
 
-export enum ServiceEvidenceType {
-  LOADING = 'LOADING',
-  UNLOADING = 'UNLOADING',
-  DAMAGE = 'DAMAGE',
-  DISPUTE = 'DISPUTE',
-  COMPLETION = 'COMPLETION',
-}
-
-@Schema({ _id: false })
-export class ServiceEvidence {
-  @Prop({ required: true, type: String, enum: ServiceEvidenceType })
-  type: ServiceEvidenceType;
-
-  @Prop({ required: true })
-  url: string;
-
-  @Prop({ required: true, index: true })
-  uploadedBy: string;
-
-  @Prop({ required: true, default: Date.now })
-  uploadedAt: Date;
-
-  @Prop({ required: false, trim: true })
-  note?: string;
+/** Of the trip, when a photo was taken. */
+export enum PhotoStage {
+  BEFORE = 'BEFORE',
+  AFTER = 'AFTER',
 }
 
 @Schema({ _id: false })
@@ -219,8 +199,13 @@ export class Service extends Document {
   @Prop({ required: false, trim: true, maxlength: 300 })
   notes?: string;
 
-  @Prop({ type: [ServiceEvidence], default: [] })
-  evidence: ServiceEvidence[];
+  /** Of the cargo. Internal: who may see them is decided one by one. */
+  @Prop({
+    type: [{ _id: false, id: String, stage: String, url: String, takenBy: String, takenAt: Date }],
+    default: undefined,
+    select: false,
+  })
+  photos?: { id: string; stage: PhotoStage; url: string; takenBy: string; takenAt: Date }[];
 
   @Prop({ type: Number, enum: [0, 1, 2], default: 0, required: true })
   helpersCount: 0 | 1 | 2;

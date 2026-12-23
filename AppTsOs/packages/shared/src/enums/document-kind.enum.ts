@@ -3,6 +3,8 @@ export enum DocumentKind {
   LICENSE = 'LICENSE',
   OWNERSHIP_CARD = 'OWNERSHIP_CARD',
   SOAT = 'SOAT',
+  /** Of the driver, for their clients to recognize them. */
+  PHOTO = 'PHOTO',
 }
 
 /** Why a photo has to be sent again. */

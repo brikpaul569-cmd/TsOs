@@ -15,9 +15,9 @@ import { DocumentKind, UserRole } from '@trasteos/shared';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ServicesService } from '../services/services.service';
+import { MAX_PHOTO_BYTES } from '../storage/file-storage';
 
 const DOCUMENT_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
-const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 @ApiTags('drivers')
 @ApiBearerAuth('access-token')
@@ -98,7 +98,7 @@ export class UsersController {
   @Post('me/documents')
   @UseInterceptors(FilesInterceptor('files', 5, {
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_DOCUMENT_BYTES },
+    limits: { fileSize: MAX_PHOTO_BYTES },
     fileFilter: (_req, file, cb) =>
       DOCUMENT_TYPES.includes(file.mimetype)
         ? cb(null, true)
@@ -111,7 +111,7 @@ export class UsersController {
   @Put('me/documents/:kind')
   @UseInterceptors(FileInterceptor('file', {
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_DOCUMENT_BYTES },
+    limits: { fileSize: MAX_PHOTO_BYTES },
   }))
   @ApiOperation({ summary: 'Enviar la foto de un documento; reemplaza la anterior' })
   async setDocument(
