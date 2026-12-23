@@ -36,7 +36,7 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /services/:id/book` | Conductor aprobado | Reserva un trasteo programado. 409 si ya no está disponible o hay otra reserva a menos de 4 horas |
 | `DELETE /services/:id/book` | Conductor que lo reservó | Lo devuelve a la lista. No podrá volver a reservarlo, y con 3 devoluciones en 24 horas no podrá reservar otros. 409 si ya empezó |
 | `POST /services/:id/cancel` | Dueño | Cancela antes de `LOADING`, libera al conductor y retira las ofertas. Repetirla no falla. 409 si la carga ya empezó o el viaje terminó |
-| `POST /services/:id/driver-cancel` | Conductor asignado | Deja el viaje antes de `LOADING` con un `reason`. `VEHICLE_PROBLEM`, `PERSONAL_PROBLEM`, `TOO_FAR` y `OTHER` buscan otro conductor (los dos primeros además lo ponen fuera de línea). `CLIENT_NO_SHOW` (solo tras `DRIVER_ARRIVED`) y `NOT_AS_DESCRIBED` terminan el viaje |
+| `POST /services/:id/driver-cancel` | Conductor asignado | Deja el viaje antes de `LOADING` con un `reason`. `VEHICLE_PROBLEM`, `PERSONAL_PROBLEM`, `TOO_FAR` y `OTHER` buscan otro conductor (los dos primeros además lo ponen fuera de línea). `CLIENT_NO_SHOW` (solo tras `DRIVER_ARRIVED`) y `NOT_AS_DESCRIBED` terminan el viaje. Repetirla no cambia nada |
 | `POST /services/:id/payment-received` | Conductor asignado | Registra `paidAt` cuando el trasteo ya terminó. Repetirla no cambia nada |
 | `POST /services/:id/rating` | Cliente y conductor del viaje | `stars` (1 a 5), `tags` y `comment` (300 caracteres) opcionales, solo tras `COMPLETED`. La primera calificación es la que cuenta. La otra parte solo ve el promedio |
 | `POST /services/:id/assign-driver` | Admin | Asigna un conductor manualmente; el conductor debe confirmar |

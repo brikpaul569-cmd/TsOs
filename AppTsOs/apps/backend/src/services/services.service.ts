@@ -143,7 +143,7 @@ export class ServicesService implements OnModuleInit {
   /** Longer than any accept request takes; past it, an unfinished reservation counts as abandoned. */
   private readonly reservationMs = 30000;
   /** Searches running in this process, with the service as it was when each one started. */
-  private readonly runningSearches = new Map<string, Promise<Service>>();
+  private readonly runningSearches = new Map<string, Promise<Service>[]>();
 
   constructor(
     @InjectModel(Service.name)
@@ -409,10 +409,13 @@ export class ServicesService implements OnModuleInit {
   /** The driver leaves a trip before loading. Usually someone else takes it; some reasons end it. */
   async cancelByDriver(id: string, actor: AuthenticatedUser, reason: DriverCancelReason) {
     const service = await this.findOne(id);
+    const driverId = actor.userId;
+    if (await this.hasLeftTrip(id, driverId)) {
+      return { serviceId: id, status: service.status };
+    }
     if (!isAssignedDriver(actor, service)) {
       throw new ForbiddenException('Ya no tienes este viaje');
     }
-    const driverId = actor.userId;
     if (reason === DriverCancelReason.CLIENT_NO_SHOW && service.status !== ServiceStatus.DRIVER_ARRIVED) {
       throw new ConflictException('Primero marca que llegaste al punto de recogida');
     }
@@ -427,6 +430,9 @@ export class ServicesService implements OnModuleInit {
       ).exec()
       : await this.replaceDriver(service, mine, { driverId, at: new Date(), reason });
     if (!changed) {
+      if (await this.hasLeftTrip(id, driverId)) {
+        return { serviceId: id, status: (await this.findOne(id)).status };
+      }
       throw new ConflictException('La carga ya empezó o el viaje ya terminó');
     }
 
@@ -444,6 +450,17 @@ export class ServicesService implements OnModuleInit {
       });
     }
     return { serviceId: id, status: changed.status };
+  }
+
+  /** Whether this driver already cancelled the trip: they may repeat the request after losing its reply. */
+  private async hasLeftTrip(id: string, driverId: string): Promise<boolean> {
+    return !!(await this.serviceModel.exists({
+      _id: id,
+      $or: [
+        { driverId, status: ServiceStatus.CANCELLED, cancelReason: { $ne: null } },
+        { bookingReturns: { $elemMatch: { driverId, reason: { $ne: null } } } },
+      ],
+    }));
   }
 
   /** Opens the trip to others: back to the list if it is still early, a new search otherwise. */
@@ -861,7 +878,7 @@ export class ServicesService implements OnModuleInit {
     }
 
     // A second cascade would offer the trip twice. One left over from a restart is started again.
-    const running = this.runningSearches.get(serviceId);
+    const running = this.runningSearches.get(serviceId)?.at(-1);
     if (running) {
       return running;
     }
@@ -902,10 +919,12 @@ export class ServicesService implements OnModuleInit {
     ).exec();
     const running = search.then((service) => service ?? this.findOne(serviceId));
     running.catch(() => undefined);
-    this.runningSearches.set(serviceId, running);
-    // A newer search may have taken its place.
+    this.runningSearches.set(serviceId, [...(this.runningSearches.get(serviceId) ?? []), running]);
+    // Another search of the same service may be under way: only this one is removed.
     const finish = () => {
-      if (this.runningSearches.get(serviceId) === running) this.runningSearches.delete(serviceId);
+      const others = (this.runningSearches.get(serviceId) ?? []).filter((other) => other !== running);
+      if (others.length) this.runningSearches.set(serviceId, others);
+      else this.runningSearches.delete(serviceId);
     };
 
     let updatedService: Service | null;
@@ -919,6 +938,8 @@ export class ServicesService implements OnModuleInit {
       finish();
       return null;
     }
+    // The searches it replaces stop on their own.
+    this.runningSearches.set(serviceId, [running]);
     onStarted?.();
     this.servicesGateway.broadcastServiceUpdate(serviceId, {
       serviceId,

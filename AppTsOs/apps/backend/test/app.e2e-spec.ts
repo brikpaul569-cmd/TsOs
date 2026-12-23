@@ -628,6 +628,20 @@ describe('Trasteos API (e2e)', () => {
         }
       });
 
+      it('accepts a repeated request and keeps the search of the first one', async () => {
+        const id = await offerTrip();
+        await respond(id, driverA);
+        const both = await Promise.all([giveUp(id, driverA, 'TOO_FAR'), giveUp(id, driverA, 'TOO_FAR')]);
+        expect(both.map((r) => r.status)).toEqual([200, 200]);
+        expect((await giveUp(id, driverA, 'TOO_FAR')).status).toBe(200);
+        const startedAt = async () => (await call('GET', `/services/${id}`, client)).body.assignment.startedAt;
+        const before = await startedAt();
+        // Joins the search under way instead of starting it over.
+        await call('POST', `/services/${id}/start-driver-search`, client);
+        expect(await startedAt()).toBe(before);
+        await cancel(id);
+      });
+
       it('takes the driver offline when they cannot work', async () => {
         const id = await offerTrip();
         await respond(id, driverA);
@@ -646,6 +660,8 @@ describe('Trasteos API (e2e)', () => {
         expect((await call('GET', `/services/${id}`, client)).body).toMatchObject({
           status: 'CANCELLED', cancelledBy: 'DRIVER', cancelReason: 'CLIENT_NO_SHOW',
         });
+        expect((await giveUp(id, driverA, 'CLIENT_NO_SHOW')).status).toBe(200);
+        expect((await giveUp(id, driverB, 'CLIENT_NO_SHOW')).status).toBe(403);
         expect(await isAvailable(driverA)).toBe(true);
       });
 
@@ -723,7 +739,9 @@ describe('Trasteos API (e2e)', () => {
         expect((await rate(first, client, { stars: 5, tags: ['PUNCTUAL'], comment: 'Muy bien' })).status).toBe(200);
         // A repeat, for example after losing the reply, changes nothing.
         expect((await rate(first, client, { stars: 1 })).body).toMatchObject({ stars: 5 });
-        expect((await rate(second, client, { stars: 4 })).status).toBe(200);
+        // Nor do several at once.
+        const together = await Promise.all(Array.from({ length: 8 }, () => rate(second, client, { stars: 4 })));
+        expect(together.map((r) => r.status)).toEqual(Array(8).fill(200));
         expect((await rate(first, driverA, { stars: 3 })).status).toBe(200);
 
         const seen = (await call('GET', `/services/${first}`, client)).body;
@@ -799,6 +817,26 @@ describe('Trasteos API (e2e)', () => {
       it('rejects a date that cannot be read', async () => {
         const res = await call('POST', '/services', client, serviceBody({ scheduledAt: '2027-W02-5' }));
         expect(res.status).toBe(400);
+      });
+
+      it('goes back to the list when the driver leaves well before the date', async () => {
+        const id = await schedule(2.5);
+        expect((await book(id, driverA)).status).toBe(200);
+        expect((await setStatus(id, driverA, 'DRIVER_ACCEPTED')).status).toBe(200);
+        const socket = await connect(client);
+        await socket.emitWithAck('joinService', id);
+        const told = new Promise<any>((resolve) => socket.once('serviceUpdated', resolve));
+        expect((await call('POST', `/services/${id}/driver-cancel`, driverA, { reason: 'OTHER' })).status).toBe(200);
+        expect(await told).toMatchObject({ status: 'SCHEDULED', event: 'driverCancelled' });
+        expect((await call('GET', `/services/${id}`, client)).body).toMatchObject({ status: 'SCHEDULED', driver: null });
+        expect(await isAvailable(driverA)).toBe(true);
+        const sees = async (driver: Session) =>
+          (await call('GET', '/services/open', driver)).body.some((s: any) => s.serviceId === id);
+        expect(await sees(driverB)).toBe(true);
+        expect(await sees(driverA)).toBe(false);
+        expect((await book(id, driverA)).status).toBe(409);
+        expect((await book(id, driverB)).status).toBe(200);
+        await cancel(id);
       });
 
       it('prices the hour of the move, not the hour of the request', async () => {

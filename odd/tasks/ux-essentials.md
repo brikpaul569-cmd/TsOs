@@ -48,3 +48,6 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - T7-T8: backend tests written first and seen failing (9), then GREEN: 37 unit, 79 e2e. App tests were written after the code: 81 Flutter tests, analyzer clean. Each search now has an identity, because an accepted and quickly abandoned trip left two of them running. Not tried on physical phones.
 - Push notifications postponed by the user on 2026-12-22: they cannot create the Firebase project now.
 - Risk: item 4 (a trip changes driver while the previous search is still finishing).
+- Review of 9d18670..8454bf0 (risk, resilience, reliability): one blocker, a replaced search withdrew the new offer of a driver, fixed in 7ed9798, approved and acknowledged. Its warnings: a repeated driver cancellation failed, and it could unregister the live search (both reproduced and fixed); simultaneous ratings and the return to the list already worked and now have tests. Checks: 37 unit, 81 e2e.
+- Open decision for the user: no limit on how many immediate trips a driver may accept and leave in a day.
+- Risk: item 4 (registry of overlapping searches).
