@@ -42,6 +42,9 @@ abstract class AuthRepository {
   /// Cierra sesión: borra JWT y datos locales.
   Future<Either<Failure, void>> logout();
 
+  /// Elimina la cuenta en el servidor (POST /account/delete) y todo lo guardado en el teléfono.
+  Future<Either<Failure, void>> deleteAccount(String password);
+
   /// Actualiza la disponibilidad del conductor (PATCH /drivers/me/availability).
   Future<Either<Failure, UserEntity>> updateDriverAvailability(bool available);
 }

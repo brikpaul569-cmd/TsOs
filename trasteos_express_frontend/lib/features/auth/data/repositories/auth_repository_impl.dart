@@ -141,6 +141,22 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<Either<Failure, void>> deleteAccount(String password) async {
+    try {
+      await remoteDatasource.deleteAccount(password);
+    } on ServerException catch (e) {
+      return Left(ServerFailure(message: e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Left(UnexpectedFailure(message: e.toString()));
+    }
+    // The account is gone whatever happens here: a leftover session is rejected by the server.
+    try {
+      await secureStorage.deleteAll();
+    } catch (_) {}
+    return const Right(null);
+  }
+
+  @override
   Future<Either<Failure, UserEntity>> updateDriverAvailability(bool available) async {
     try {
       final userModel = await remoteDatasource.updateDriverAvailability(available);

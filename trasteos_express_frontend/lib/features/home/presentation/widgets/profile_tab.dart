@@ -7,6 +7,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../auth/domain/entities/user_entity.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
+import 'delete_account_sheet.dart';
 
 /// Answers must match what the backend allows.
 const _clientHelp = [
@@ -177,6 +178,12 @@ class _ProfileTabState extends State<ProfileTab> {
               label: 'Cerrar sesión',
               icon: Icons.logout,
               onPressed: () => context.read<AuthCubit>().logout(),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TextButton(
+              onPressed: () => showDeleteAccountSheet(context, isDriver: user.isDriver),
+              style: TextButton.styleFrom(foregroundColor: AppColors.error),
+              child: const Text('Eliminar cuenta'),
             ),
           ],
         ),

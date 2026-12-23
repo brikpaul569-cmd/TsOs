@@ -132,6 +132,18 @@ class AuthCubit extends Cubit<AuthState> {
     );
   }
 
+  /// Deletes the account for good and ends the session. Returns an error message, or null if it was done.
+  Future<String?> deleteAccount(String password) async {
+    final result = await authRepository.deleteAccount(password);
+    return result.fold(
+      (failure) => failure.message,
+      (_) {
+        if (!isClosed) emit(Unauthenticated());
+        return null;
+      },
+    );
+  }
+
   /// Brings what may have changed since the sign-in. Without connection, what is on screen stays.
   Future<void> refreshUser() async {
     final before = state;

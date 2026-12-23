@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import '../../../../core/errors/exceptions.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_error.dart';
 import '../models/user_model.dart';
 
 class AuthRemoteDatasource {
@@ -145,6 +146,17 @@ class AuthRemoteDatasource {
     } on DioException catch (e) {
       throw ServerException(
         message: _extractMessage(e) ?? 'Error al actualizar disponibilidad',
+        statusCode: e.response?.statusCode,
+      );
+    }
+  }
+
+  Future<void> deleteAccount(String password) async {
+    try {
+      await apiClient.dio.post('/account/delete', data: {'password': password});
+    } on DioException catch (e) {
+      throw ServerException(
+        message: apiErrorMessage(e, fallback: 'No pudimos eliminar tu cuenta. Intenta de nuevo.'),
         statusCode: e.response?.statusCode,
       );
     }

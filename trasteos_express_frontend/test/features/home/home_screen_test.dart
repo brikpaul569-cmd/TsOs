@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:trasteos_express_frontend/core/config/app_constants.dart';
 import 'package:trasteos_express_frontend/core/errors/exceptions.dart';
@@ -75,7 +76,12 @@ void main() {
 
     await tester.pumpWidget(BlocProvider(
       create: (_) => sl<AuthCubit>(),
-      child: const MaterialApp(home: HomeScreen()),
+      child: MaterialApp.router(
+        routerConfig: GoRouter(routes: [
+          GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
+          GoRoute(path: '/login', builder: (_, __) => const Scaffold(body: Text('Ingreso'))),
+        ]),
+      ),
     ));
     // Each animation starts on its own frame.
     for (var i = 0; i < 5; i++) {
@@ -138,6 +144,46 @@ void main() {
     await tester.pump();
     expect(find.text('Cerrar sesión').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('deletes the account with the password, and only then ends the session', (tester) async {
+    await showHome(tester, client);
+    const storage = FlutterSecureStorage();
+    await storage.write(key: AppConstants.jwtStorageKey, value: 't');
+    await storage.write(key: 'last_payment_method', value: 'NEQUI');
+    await tester.tap(find.text('Perfil'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.ensureVisible(find.text('Eliminar cuenta'));
+    await tester.tap(find.text('Eliminar cuenta'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelaremos los trasteos que tengas pendientes.'), findsOneWidget);
+
+    Future<void> confirm() async {
+      await tester.ensureVisible(find.text('Eliminar mi cuenta'));
+      await tester.tap(find.text('Eliminar mi cuenta'));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await confirm();
+    expect(find.text('Ingresa tu contraseña'), findsOneWidget);
+    verifyNever(() => remote.deleteAccount(any()));
+
+    when(() => remote.deleteAccount('mala')).thenThrow(const ServerException(message: 'La contraseña no es correcta'));
+    await tester.enterText(find.byType(TextField).last, 'mala');
+    await confirm();
+    expect(find.text('La contraseña no es correcta'), findsOneWidget);
+    expect(await storage.readAll(), hasLength(2));
+
+    when(() => remote.deleteAccount('buena')).thenAnswer((_) async {});
+    await tester.enterText(find.byType(TextField).last, 'buena');
+    await confirm();
+    await tester.pumpAndSettle();
+    expect(find.text('Ingreso'), findsOneWidget);
+    expect(find.text('¿Eliminar tu cuenta?'), findsNothing);
+    expect(find.text('Eliminamos tu cuenta'), findsOneWidget);
+    expect(await storage.readAll(), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
