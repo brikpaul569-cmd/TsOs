@@ -103,3 +103,4 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Backend tests seen failing first (5), then GREEN: 43 unit, 116 e2e, 127 Flutter tests; analyzer and tsc clean; the full trip passes (4:15) and covers the cargo photos and the photo of the driver. App tests were written after the code.
 - Not covered: the real camera, a real S3 bucket, and automatic removal of old photos. Drivers approved before this change are not asked for their photo. A photo is lost if Android closes the app behind the camera; it has to be taken again.
 - Risk: item 2 (who can see private photos and addresses, and their removal).
+- T16 review of the server commit (granted by the user; risk and reliability): 1 critical finding, real. Deleting the account while a photo was being uploaded left the file stored with no record of it. Fixed by removing that file by name, with a test seen failing first; 117 e2e pass. The app commit was not reviewed.
