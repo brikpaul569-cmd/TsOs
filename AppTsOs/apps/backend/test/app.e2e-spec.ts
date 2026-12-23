@@ -604,6 +604,11 @@ describe('Trasteos API (e2e)', () => {
         const { batchTimeoutMs } = service;
         service.batchTimeoutMs = 2000;
         try {
+          const socket = await connect(driverB);
+          await socket.emitWithAck('joinDriver', driverB.id);
+          const events: string[] = [];
+          socket.on('driver:offerReceived', () => events.push('received'));
+          socket.on('driver:offerTaken', () => events.push('taken'));
           const id = await offerTrip();
           await respond(id, driverA);
           await new Promise((r) => setTimeout(r, 1000));
@@ -615,6 +620,8 @@ describe('Trasteos API (e2e)', () => {
           const after = (await call('GET', `/services/${id}`, client)).body;
           expect(before.offeredDriverIds).toEqual([driverB.id]);
           expect(after.assignment).toEqual(before);
+          // The first offer is withdrawn before the new one, which stays.
+          expect(events).toEqual(['received', 'taken', 'received']);
           await cancel(id);
         } finally {
           service.batchTimeoutMs = batchTimeoutMs;

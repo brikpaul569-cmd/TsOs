@@ -455,7 +455,11 @@ export class ServicesService implements OnModuleInit {
     const id = String(service._id);
     const changes = { $unset: { driverId: 1, acceptedAt: 1 }, $push: { bookingReturns: bookingReturn } };
     if (!service.scheduledAt || service.scheduledAt <= fromNow(SCHEDULING.searchLeadMs)) {
-      return this.launchSearch(id, expected, changes, bookingReturn.driverId);
+      return this.launchSearch(id, expected, changes, () => {
+        // Closed before the new search offers it again to the same drivers.
+        this.withdrawOffers(service);
+        this.announceDriverLeft(id, bookingReturn.driverId, ServiceStatus.SEARCHING_DRIVER);
+      });
     }
     const reopened = await this.serviceModel.findOneAndUpdate(
       { _id: id, ...expected },
@@ -867,13 +871,13 @@ export class ServicesService implements OnModuleInit {
 
   /**
    * Starts a search if the service is still as `expected`, applying `changes` in the same write.
-   * With `leavingDriverId`, it replaces that driver.
+   * `onStarted` runs after that write and before any driver is offered the trip.
    */
   private async launchSearch(
     serviceId: string,
     expected: Record<string, unknown>,
     changes: Record<string, unknown> = {},
-    leavingDriverId?: string,
+    onStarted?: () => void,
   ): Promise<Service | null> {
     const startedAt = new Date();
     const assignment = {
@@ -915,9 +919,7 @@ export class ServicesService implements OnModuleInit {
       finish();
       return null;
     }
-    if (leavingDriverId) {
-      this.announceDriverLeft(serviceId, leavingDriverId, ServiceStatus.SEARCHING_DRIVER);
-    }
+    onStarted?.();
     this.servicesGateway.broadcastServiceUpdate(serviceId, {
       serviceId,
       status: ServiceStatus.SEARCHING_DRIVER,
@@ -1218,10 +1220,12 @@ export class ServicesService implements OnModuleInit {
   /** `searchStartedAt` identifies this search: it stops if another one replaced it. */
   private async runAssignmentCascade(serviceId: string, searchStartedAt: Date): Promise<void> {
     const startedAt = Date.now();
+    const isReplaced = (service: Service) =>
+      service.assignment?.startedAt?.getTime() !== searchStartedAt.getTime();
     const isOver = (service: Service) =>
-      normalizeServiceStatus(service.status as ServiceStatus) !== ServiceStatus.SEARCHING_DRIVER
-      || !!service.driverId
-      || service.assignment?.startedAt?.getTime() !== searchStartedAt.getTime();
+      isReplaced(service)
+      || normalizeServiceStatus(service.status as ServiceStatus) !== ServiceStatus.SEARCHING_DRIVER
+      || !!service.driverId;
     let clientRating: number | undefined;
 
     for (let radiusIndex = 0; radiusIndex < this.assignmentRadiiMeters.length; radiusIndex += 1) {
@@ -1317,6 +1321,10 @@ export class ServicesService implements OnModuleInit {
       await this.delay(this.batchTimeoutMs);
 
       const afterBatch = await this.findOne(serviceId);
+      if (isReplaced(afterBatch)) {
+        // Its offers were withdrawn then; the ones standing now belong to the new search.
+        return;
+      }
       if (isOver(afterBatch)) {
         for (const driverId of driverIds) {
           if (driverId !== afterBatch.driverId) {
