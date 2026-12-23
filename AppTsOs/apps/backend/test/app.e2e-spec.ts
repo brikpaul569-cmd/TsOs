@@ -338,6 +338,14 @@ describe('Trasteos API (e2e)', () => {
         expect(documents.map((d: any) => d.kind).sort()).toEqual(['LICENSE', 'OWNERSHIP_CARD', 'SOAT']);
       });
 
+      it('tells the admin when the driver was approved, to notice photos changed later', async () => {
+        const before = Date.now();
+        await call('PATCH', `/drivers/${sender.id}/approval`, admin, { approved: true });
+        const listed = (await call('GET', '/drivers/approved', admin)).body.find((d: any) => d._id === sender.id);
+        expect(new Date(listed.approvedAt).getTime()).toBeGreaterThanOrEqual(before);
+        await call('PATCH', `/drivers/${sender.id}/approval`, admin, { approved: false });
+      });
+
       it('rejects what is not a photo, whatever it claims to be', async () => {
         expect((await send(sender, 'SOAT', Buffer.from('<script>'))).status).toBe(400);
         expect((await send(sender, 'SOAT', null)).status).toBe(400);

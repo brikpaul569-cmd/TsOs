@@ -7,7 +7,7 @@ import 'package:trasteos_express_frontend/features/admin/presentation/admin_home
 
 class MockDatasource extends Mock implements AdminRemoteDatasource {}
 
-DriverRecord driver(String id, String name, {List<String> documents = const []}) => DriverRecord.fromJson({
+DriverRecord driver(String id, String name, {List<String> documents = const [], String? approvedAt}) => DriverRecord.fromJson({
       '_id': id,
       'name': name,
       'email': 'luis@example.invalid',
@@ -15,6 +15,7 @@ DriverRecord driver(String id, String name, {List<String> documents = const []})
       'role': 'DRIVER',
       'vehicle': {'plate': 'ABC123', 'brand': 'Chevrolet', 'model': 'NHR'},
       'vehicleType': 'CAMIONETA',
+      'approvedAt': approvedAt,
       'documents': [for (final kind in documents) {'kind': kind, 'uploadedAt': '2026-12-22T15:00:00Z'}],
     });
 
@@ -76,6 +77,17 @@ void main() {
     verify(() => datasource.setApproval('d1', false)).called(1);
     expect(find.text('Luis Mora'), findsOneWidget);
     expect(find.text('Suspendiste a Luis Mora'), findsNothing);
+  });
+
+  testWidgets('points out a photo changed after the approval', (tester) async {
+    when(() => datasource.listDrivers(approved: false)).thenAnswer((_) async => []);
+    when(() => datasource.listDrivers(approved: true)).thenAnswer((_) async => [
+          driver('d1', 'Luis Mora', documents: ['LICENSE'], approvedAt: '2026-12-20T15:00:00Z'),
+          driver('d2', 'Ana Gil', documents: ['LICENSE'], approvedAt: '2026-12-24T15:00:00Z'),
+        ]);
+    await show(tester);
+    await tap(tester, 'Aprobados');
+    expect(find.text('Foto nueva: la cambió el 22 dic 2026, ya aprobado', skipOffstage: false), findsOneWidget);
   });
 
   testWidgets('a failed load can be retried', (tester) async {

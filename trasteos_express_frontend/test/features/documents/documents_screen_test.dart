@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:trasteos_express_frontend/core/config/app_constants.dart';
 import 'package:trasteos_express_frontend/core/di/injection_container.dart';
 import 'package:trasteos_express_frontend/features/documents/document_viewer.dart';
 import 'package:trasteos_express_frontend/features/documents/documents_remote_datasource.dart';
@@ -31,6 +33,8 @@ void main() {
   setUp(() async {
     await sl.reset();
     sl.registerSingleton<DocumentsRemoteDatasource>(datasource = MockDatasource());
+    FlutterSecureStorage.setMockInitialValues({});
+    sl.registerSingleton(const FlutterSecureStorage());
     ImagePickerPlatform.instance = picker = FakePicker(_png);
     when(() => datasource.mine()).thenAnswer((_) async => {DocumentKind.license: _date});
   });
@@ -90,6 +94,18 @@ void main() {
     await tap(tester, find.text('Enviar foto').first);
     await tap(tester, find.text('Tomar foto'));
     expect(find.textContaining('Revisa los permisos'), findsOneWidget);
+  });
+
+  testWidgets('sends the photo taken before Android closed the app, only once', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({AppConstants.pendingDocumentKey: 'SOAT'});
+    picker.lost = _png;
+    when(() => datasource.send(DocumentKind.soat, any()))
+        .thenAnswer((_) async => {DocumentKind.license: _date, DocumentKind.soat: _date});
+    await show(tester, const DocumentsScreen());
+    expect(find.text('Enviado el 22 dic 2026'), findsNWidgets(2));
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, const DocumentsScreen());
+    verify(() => datasource.send(DocumentKind.soat, any())).called(1);
   });
 
   testWidgets('the admin sees the photo, also after a failed attempt', (tester) async {

@@ -10,7 +10,13 @@ class DriverRecord {
   /// When they sent each document.
   final Map<DocumentKind, DateTime> documents;
 
-  const DriverRecord({required this.user, this.documents = const {}});
+  final DateTime? approvedAt;
+
+  const DriverRecord({required this.user, this.documents = const {}, this.approvedAt});
+
+  /// Whoever approved them has not seen this photo.
+  bool changedSinceApproval(DocumentKind kind) =>
+      approvedAt != null && (documents[kind]?.isAfter(approvedAt!) ?? false);
 
   List<DocumentKind> get missing => [
         for (final kind in DocumentKind.values)
@@ -20,6 +26,7 @@ class DriverRecord {
   factory DriverRecord.fromJson(Map<String, dynamic> json) => DriverRecord(
         user: UserModel.fromJson(json),
         documents: sentDocuments(json['documents']),
+        approvedAt: DateTime.tryParse('${json['approvedAt']}'),
       );
 }
 

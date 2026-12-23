@@ -212,17 +212,23 @@ class _DriverCard extends StatelessWidget {
   Widget _document(BuildContext context, DocumentKind kind) {
     final text = Theme.of(context).textTheme;
     final sentAt = driver.documents[kind];
+    final changed = approved && driver.changedSinceApproval(kind);
+    final detail = sentAt == null
+        ? 'No lo ha enviado'
+        : changed
+            ? 'Foto nueva: la cambió el ${dateLabel(sentAt)}, ya aprobado'
+            : 'Enviado el ${dateLabel(sentAt)}';
     return ListTile(
       contentPadding: EdgeInsets.zero,
       dense: true,
       visualDensity: VisualDensity.compact,
       leading: Icon(
         sentAt == null ? Icons.error_outline : Icons.description_outlined,
-        color: sentAt == null ? AppColors.warning : AppColors.primary,
+        color: sentAt == null || changed ? AppColors.warning : AppColors.primary,
       ),
       minLeadingWidth: 0,
       title: Text(kind.label, style: text.titleSmall),
-      subtitle: Text(sentAt == null ? 'No lo ha enviado' : 'Enviado el ${dateLabel(sentAt)}', style: text.bodySmall),
+      subtitle: Text(detail, style: text.bodySmall),
       trailing: sentAt == null ? null : const Icon(Icons.chevron_right),
       onTap: sentAt == null
           ? null

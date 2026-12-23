@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../core/config/app_constants.dart';
 import '../../core/config/app_theme.dart';
 import '../../core/di/injection_container.dart';
 import '../../core/network/api_error.dart';
@@ -24,6 +26,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   Map<DocumentKind, DateTime>? _sent;
   String? _error;
   DocumentKind? _sending;
+  final _storage = sl<FlutterSecureStorage>();
 
   @override
   void initState() {
@@ -41,7 +44,17 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       });
     } catch (e) {
       if (mounted) setState(() => _error = apiErrorMessage(e));
+      return;
     }
+    await _recoverPhoto();
+  }
+
+  /// Phones with little memory close the app while the camera is open.
+  Future<void> _recoverPhoto() async {
+    final pending = await _storage.read(key: AppConstants.pendingDocumentKey);
+    final kind = DocumentKind.values.where((kind) => kind.value == pending).firstOrNull;
+    if (kind == null || !mounted) return;
+    await _sendPhoto(kind, () async => (await ImagePicker().retrieveLostData()).file);
   }
 
   Future<void> _send(DocumentKind kind) async {
@@ -76,12 +89,22 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     );
     if (source == null || !mounted) return;
 
+    await _storage.write(key: AppConstants.pendingDocumentKey, value: kind.value);
+    // Large enough to read the small print, small enough for a slow connection.
+    await _sendPhoto(
+      kind,
+      () => ImagePicker()
+          .pickImage(source: source, maxWidth: 2000, maxHeight: 2000, imageQuality: 85, requestFullMetadata: false),
+    );
+  }
+
+  Future<void> _sendPhoto(DocumentKind kind, Future<XFile?> Function() take) async {
+    if (!mounted) return;
     setState(() => _sending = kind);
     String? problem;
     try {
-      // Large enough to read the small print, small enough for a slow connection.
-      final photo = await ImagePicker()
-          .pickImage(source: source, maxWidth: 2000, maxHeight: 2000, imageQuality: 85, requestFullMetadata: false);
+      final photo = await take();
+      await _storage.delete(key: AppConstants.pendingDocumentKey);
       if (photo != null) {
         final sent = await sl<DocumentsRemoteDatasource>().send(kind, await photo.readAsBytes());
         if (mounted) setState(() => _sent = sent);

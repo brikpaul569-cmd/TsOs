@@ -19,6 +19,9 @@ abstract final class AppConstants {
   static const String jwtStorageKey = 'trasteos_jwt_token';
   static const String userStorageKey = 'trasteos_user_data';
 
+  /// Document whose photo was being taken, in case Android closes the app meanwhile.
+  static const String pendingDocumentKey = 'trasteos_pending_document';
+
   // ── Mapas (Bogotá centro) ──
   static const double bogotaLat = 4.6097;
   static const double bogotaLng = -74.0817;

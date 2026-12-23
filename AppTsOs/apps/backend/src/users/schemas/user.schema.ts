@@ -74,6 +74,10 @@ export class User extends Document {
   @Prop({ default: false })
   isApproved: boolean;
 
+  /** Documents sent later have not been seen by whoever approved. */
+  @Prop({ required: false })
+  approvedAt?: Date;
+
   @Prop({ default: false })
   isActiveDriver: boolean;
 

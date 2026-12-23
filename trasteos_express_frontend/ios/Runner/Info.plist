@@ -4,6 +4,10 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Para tomar la foto de tus documentos de conductor.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Para elegir la foto de tus documentos de conductor.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

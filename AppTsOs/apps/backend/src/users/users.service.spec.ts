@@ -69,6 +69,15 @@ describe('UsersService documents in S3', () => {
     expect(del.input.Key).toBe(put.input.Key);
   });
 
+  it('erases the photos of a driver even if the database never recorded them', async () => {
+    jest.spyOn((service as any).userModel, 'findById').mockReturnValue(lean({ role: 'DRIVER', documents: [] }));
+    jest.spyOn((service as any).userModel, 'findOneAndUpdate').mockImplementationOnce(() => { throw new Error('no database'); });
+    await expect(service.setDocument(driverId, DocumentKind.SOAT, photo)).rejects.toThrow('no database');
+    await service.deleteDocuments(driverId);
+    const [put, ...deleted] = send.mock.calls.map(([command]) => command);
+    expect(deleted.map(({ input }) => input.Key)).toContain(put.input.Key);
+  });
+
   it.each([
     ['another user', 'https://my.docs.s3.sa-east-1.amazonaws.com/drivers/u2/1_a.pdf'],
     ['another site', 'https://example.com/drivers/u1/1_a.pdf'],

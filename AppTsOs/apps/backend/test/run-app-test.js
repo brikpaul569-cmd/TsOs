@@ -66,7 +66,7 @@ async function run() {
       test.on('exit', (code) => resolve(code ?? 1));
     });
   } finally {
-    if (server?.exitCode === null) {
+    if (server?.exitCode === null && server.signalCode === null) {
       server.kill();
       await new Promise((resolve) => server.once('exit', resolve));
     }

@@ -56,7 +56,7 @@ Orden del viaje: `DRIVER_ASSIGNED → DRIVER_ACCEPTED → DRIVER_ARRIVED → LOA
 |---|---|---|
 | `PATCH /drivers/me/availability` | Conductor | 403 si no está aprobado; 409 si tiene un viaje activo |
 | `GET /drivers/pending` | Admin | Conductores por aprobar |
-| `GET /drivers/approved` | Admin | Conductores aprobados |
+| `GET /drivers/approved` | Admin | Conductores aprobados. `approvedAt` permite ver si un documento cambió después |
 | `PUT /drivers/me/documents/:kind` | Conductor | Envía la foto (`file`, JPG o PNG, máximo 10 MB) de `LICENSE`, `OWNERSHIP_CARD` o `SOAT`. Reemplaza la anterior |
 | `GET /drivers/:id/documents/:kind` | Admin | La foto enviada. 404 si no existe |
 | `PATCH /drivers/:id/approval` | Admin | Aprueba o revoca. Revocar lo retira de la búsqueda |

@@ -78,3 +78,5 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Assumption: missing documents do not block an approval; the admin is warned in the confirmation.
 - Not covered: the real camera and gallery, a real S3 bucket, and reminders when a document expires. Without S3 the photos stay on the server's disk.
 - Risk: item 2 (personal documents and who can see them).
+- Review of e102f72..c7ee043 (risk, resilience, reliability): approved with no blockers and acknowledged. Fixed test-first in the commit that adds this line: the admin sees which photos changed after the approval, deletion also erases a photo the database never recorded, and a photo taken while Android closed the app is sent on return. Accepted: files sent through the older `POST /drivers/me/documents`, which no app uses, have no kind and are not listed. GREEN: 43 unit, 99 e2e, 98 Flutter tests and the full trip.
+- Risk: item 2 (what is erased and shown of personal documents).

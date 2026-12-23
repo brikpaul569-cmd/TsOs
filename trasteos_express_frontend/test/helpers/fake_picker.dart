@@ -7,7 +7,19 @@ class FakePicker extends ImagePickerPlatform {
   Object? failure;
   final sources = <ImageSource>[];
 
+  /// What Android kept when it closed the app behind the camera.
+  Uint8List? lost;
+
   FakePicker([this.photo]);
+
+  @override
+  Future<LostDataResponse> getLostData() async {
+    final kept = lost;
+    lost = null;
+    return kept == null
+        ? LostDataResponse.empty()
+        : LostDataResponse(file: XFile.fromData(kept, name: 'photo.png'), type: RetrieveType.image);
+  }
 
   @override
   Future<XFile?> getImageFromSource({

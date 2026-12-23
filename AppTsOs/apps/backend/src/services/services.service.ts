@@ -1234,7 +1234,7 @@ export class ServicesService implements OnModuleInit {
       ? await this.userModel
         .findOneAndUpdate(
           { _id: driverId, role: UserRole.DRIVER, deletedAt: null },
-          { $set: { isApproved: approved, isActiveDriver: approved, ...(approved ? {} : { available: false }) } },
+          { $set: { isApproved: approved, isActiveDriver: approved, ...(approved ? { approvedAt: new Date() } : { available: false }) } },
           { new: true },
         )
         .select('-passwordHash')

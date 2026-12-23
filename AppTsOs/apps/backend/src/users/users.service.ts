@@ -76,8 +76,7 @@ export class UsersService {
     const type = content && photoType(content);
     if (!type) throw new BadRequestException('Envía una foto en formato JPG o PNG');
 
-    // Always the same name, so that a replaced photo is never left behind.
-    const url = await this.storeFile(userId, `${userId}_${kind}`, content, type);
+    const url = await this.storeFile(userId, this.documentName(userId, kind), content, type);
     const record = { kind, filename: kind, url, type, uploadedAt: new Date(), verified: false };
     const others = { $filter: { input: { $ifNull: ['$documents', []] }, cond: { $ne: ['$$this.kind', kind] } } };
     const updated = await this.userModel
@@ -117,21 +116,26 @@ export class UsersService {
 
   /** Returns where it was left: S3 when configured, or the local disk for development. */
   private async storeFile(userId: string, name: string, content: Buffer, type: string): Promise<string> {
-    // Read per call: at import time ConfigModule has not loaded the .env file yet.
-    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
-    const region = this.configService.get<string>('AWS_REGION') || 'us-east-1';
-    if (bucket) {
-      const key = `drivers/${userId}/${name}`;
+    const url = this.fileUrl(userId, name);
+    if (!url.startsWith('/uploads/')) {
+      const { bucket, region, key } = this.s3Location(userId, url);
       // A failure is reported instead of falling back to a disk that may not last.
       await new S3Client({ region }).send(
         new PutObjectCommand({ Bucket: bucket, Key: key, Body: content, ContentType: type }),
       );
-      return `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
+      return url;
     }
     const uploadsDir = path.join(process.cwd(), 'uploads');
     await fs.promises.mkdir(uploadsDir, { recursive: true });
     await fs.promises.writeFile(path.join(uploadsDir, name), content);
-    return `/uploads/${name}`;
+    return url;
+  }
+
+  private fileUrl(userId: string, name: string): string {
+    // Read per call: at import time ConfigModule has not loaded the .env file yet.
+    const bucket = this.configService.get<string>('AWS_S3_BUCKET');
+    const region = this.configService.get<string>('AWS_REGION') || 'us-east-1';
+    return bucket ? `https://${bucket}.s3.${region}.amazonaws.com/drivers/${userId}/${name}` : `/uploads/${name}`;
   }
 
   /** Null if the file is no longer there. */
@@ -160,11 +164,21 @@ export class UsersService {
     return { bucket, region, key };
   }
 
+  private documentName(userId: string, kind: DocumentKind): string {
+    // Always the same, so that a replaced photo is never left behind.
+    return `${userId}_${kind}`;
+  }
+
   /** The record goes after the files, so that a failure leaves what is needed to try again. */
   async deleteDocuments(userId: string): Promise<void> {
-    const user = await this.userModel.findById(userId).select('documents').lean().exec();
-    if (!user?.documents?.length) return;
-    await this.deleteFiles(userId, user.documents.map(({ url }) => url));
+    const user = await this.userModel.findById(userId).select('role documents').lean().exec();
+    const urls = new Set((user?.documents ?? []).map(({ url }) => url));
+    if (user?.role === UserRole.DRIVER) {
+      // A photo may have been stored just before the database failed to record it.
+      for (const kind of Object.values(DocumentKind)) urls.add(this.fileUrl(userId, this.documentName(userId, kind)));
+    }
+    if (!urls.size) return;
+    await this.deleteFiles(userId, [...urls]);
     await this.userModel.updateOne({ _id: userId }, { $set: { documents: [] } });
   }
 

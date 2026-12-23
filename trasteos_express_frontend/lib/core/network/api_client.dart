@@ -70,6 +70,8 @@ class ApiClient {
     if (err.response?.statusCode == 401 && err.requestOptions.path != '/auth/login') {
       await _storage.delete(key: AppConstants.jwtStorageKey);
       await _storage.delete(key: AppConstants.userStorageKey);
+      // The next one to sign in may be someone else.
+      await _storage.delete(key: AppConstants.pendingDocumentKey);
       onSessionExpired?.call();
     }
     handler.next(err);
