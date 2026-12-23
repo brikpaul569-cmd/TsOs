@@ -15,6 +15,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S9** (user, 2026-12-22): "si dale", in answer to: clean up the end of the trip (it said completed three times), make the plate stand out on the driver card, shorten the request summary with the price detail folded, and complete the profile. Photos, welcome screen and dark mode are left for later; account deletion is its own task.
 - **S10** (user, 2026-12-22): "si", in answer to: "Al eliminarla, borraría nombre, correo, teléfono y documentos, y conservaría los viajes sin esos datos para no dañar el historial de la otra persona. No se podría eliminar con un viaje en curso. ¿La construyo con esas reglas?" Assumptions: it asks for the password; pending requests are cancelled and booked moves return to the list; past trips keep only the area; stars stay but comments go; admins cannot delete themselves from the app.
 - **S11** (user, 2026-12-22): "no podemos hacer esa prueba automatica desde aca desde mi maquina? y si es necesario crear la pantalla de admin y demas ?"
+- **S12** (user, 2026-12-22): "si", in answer to: "¿Construyo ahora el envío de documentos del conductor (licencia, tarjeta de propiedad y SOAT), para que puedas verlos antes de aprobarlo?"
 
 ## Tasks
 
@@ -31,6 +32,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T9 | S9 | inline | done, in the commit that adds this line: end of trip, driver card, request summary, profile with rating, vehicle and help |
 | T10 | S10 | inline | done, in the commits that add this line: account deletion in the backend and the app |
 | T11 | S11 | inline | done, in the commits that add this line: admin panel in the app, automatic full-trip test |
+| T12 | S12 | inline | done, in the commits that add this line: drivers send three documents as photos, admins see them |
 
 Later phases, each to be agreed before it starts: push notifications (needs Firebase); password recovery and legal pages.
 
@@ -72,3 +74,7 @@ Later phases, each to be agreed before it starts: push notifications (needs Fire
 - Risk: none (`GET /drivers/approved` is new and only for admins; existing routes keep their behavior).
 - Review of acc11ff..e102f72 (risk, reliability): approved with no blockers and acknowledged. Fixed in the commit that adds this line: the full-trip test uses a free port, so it can never reach another server; it cleans up if Flutter is missing; admin cancellation has a cubit test.
 - Risk: none (test tooling only).
+- T12 on `feat/driver-documents`: each document is stored under a fixed name, so a new photo replaces the old one and account deletion erases them all. The server checks the bytes, not the declared type. Only admins can read a photo, and it is never cached. Backend tests seen failing first (5), then GREEN: 42 unit, 98 e2e, 96 Flutter tests and the full trip, which now sends and opens the documents. App tests were written after the code; they found a broken retry button.
+- Assumption: missing documents do not block an approval; the admin is warned in the confirmation.
+- Not covered: the real camera and gallery, a real S3 bucket, and reminders when a document expires. Without S3 the photos stay on the server's disk.
+- Risk: item 2 (personal documents and who can see them).

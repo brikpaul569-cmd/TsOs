@@ -1,5 +1,5 @@
 // The whole app, with its real screens, router, sockets and storage, against a real server.
-// Only the native parts are replaced: the map drawing, the GPS and the address search.
+// Only the native parts are replaced: the map drawing, the GPS, the camera and the address search.
 //
 // Run from AppTsOs with `npm run test:app`, which starts a server with a temporary database.
 import 'dart:io';
@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator_platform_interface/geolocator_platform_interface.dart';
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:trasteos_express_frontend/core/config/app_constants.dart';
 import 'package:trasteos_express_frontend/core/di/injection_container.dart';
 import 'package:trasteos_express_frontend/features/maps/data/datasources/maps_remote_datasource.dart';
@@ -18,6 +19,7 @@ import 'package:trasteos_express_frontend/features/maps/presentation/screens/tra
 import 'package:trasteos_express_frontend/main.dart';
 
 import '../test/helpers/fake_maps.dart';
+import '../test/helpers/fake_picker.dart';
 
 const _shots = String.fromEnvironment('SHOTS');
 const _fonts = String.fromEnvironment('FONTS');
@@ -115,6 +117,22 @@ class _Other {
   }
 }
 
+/// Something like the photo of a card, too large to be a trivial upload.
+Future<Uint8List> _cardPhoto() async {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder)
+    ..drawColor(const Color(0xFF5B6B73), BlendMode.src)
+    ..drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(80, 120, 1440, 900), const Radius.circular(60)),
+      Paint()..color = const Color(0xFFF2E7B9),
+    )
+    ..drawRect(const Rect.fromLTWH(160, 320, 360, 460), Paint()..color = const Color(0xFF8AA0A8))
+    ..drawRect(const Rect.fromLTWH(600, 340, 760, 70), Paint()..color = const Color(0xFF333333))
+    ..drawRect(const Rect.fromLTWH(600, 480, 560, 50), Paint()..color = const Color(0xFF777777));
+  final image = await recorder.endRecording().toImage(1600, 1140);
+  return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+}
+
 Future<void> _loadFonts() async {
   if (_fonts.isEmpty) return;
   Future<void> load(String family, List<String> files) async {
@@ -154,6 +172,7 @@ void main() {
     );
     GoogleMapsFlutterPlatform.instance = FakeMaps();
     GeolocatorPlatform.instance = _Gps();
+    ImagePickerPlatform.instance = FakePicker(await _cardPhoto());
     await initializeDependencies();
     sl.allowReassignment = true;
     sl.registerSingleton<MapsRemoteDatasource>(_Addresses());
@@ -249,10 +268,29 @@ void main() {
 
     await tester.pumpWidget(const TrasteoExpressApp());
 
-    debugPrint('>> admin approves the driver');
+    debugPrint('>> the driver sends the documents');
+    await signIn('luis@example.invalid');
+    await see(find.text('Tu cuenta está en revisión'));
+    await shot('conductor-en-revision');
+    await tap('Mis documentos');
+    for (var sent = 1; sent <= 3; sent++) {
+      await tapOn(find.text('Enviar foto').first);
+      await tap('Tomar foto');
+      await see(find.textContaining('Enviado el').at(sent - 1));
+    }
+    expect(find.text('Falta enviarlo'), findsNothing);
+    await shot('conductor-documentos');
+    await tapOn(find.byType(BackButton));
+    await signOut();
+
+    debugPrint('>> admin sees them and approves the driver');
     await signIn('admin@example.invalid');
     await see(find.text('Luis Mora'));
     await shot('admin-por-aprobar');
+    await tap('SOAT');
+    await see(find.byType(RawImage));
+    await shot('admin-documento');
+    await tapOn(find.byType(BackButton));
     await tap('Aprobar');
     await tap('Sí, aprobar');
     await see(find.text('No hay conductores por aprobar. Desliza para actualizar.'));

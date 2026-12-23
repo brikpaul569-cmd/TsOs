@@ -79,6 +79,7 @@ void main() {
       child: MaterialApp.router(
         routerConfig: GoRouter(routes: [
           GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+          GoRoute(path: '/documents', builder: (_, _) => const Scaffold(body: Text('Documentos'))),
           GoRoute(path: '/login', builder: (_, _) => const Scaffold(body: Text('Ingreso'))),
         ]),
       ),
@@ -97,6 +98,21 @@ void main() {
     expect(find.text('No disponible').hitTestable(), findsOneWidget);
     expect(find.text('ABC123 · Furgón'), findsOneWidget);
     expect(find.text('4.8'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a driver in review is asked for documents instead of availability', (tester) async {
+    const pending = UserEntity(
+      id: 'd2', name: 'Luis Mora', email: 'e', phone: 'p', role: UserRole.driver, isApproved: false, isActiveDriver: false, //
+    );
+    await showHome(tester, pending);
+    expect(find.text('Tu cuenta está en revisión'), findsOneWidget);
+    expect(find.byType(Switch), findsNothing);
+    await tester.tap(find.text('Mis documentos'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Documentos'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

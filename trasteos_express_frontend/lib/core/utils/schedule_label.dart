@@ -1,6 +1,12 @@
 const _weekdays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const _months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
+/// "22 dic 2026", in the phone's time zone.
+String dateLabel(DateTime date) {
+  final local = date.toLocal();
+  return '${local.day} ${_months[local.month - 1]} ${local.year}';
+}
+
 /// "Hoy, 8:00 a. m." or "Vie 26 dic, 8:00 a. m.", in the phone's time zone.
 String scheduleLabel(DateTime date, {DateTime? now}) {
   final local = date.toLocal();

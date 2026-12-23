@@ -1,21 +1,25 @@
 import '../../../core/network/api_client.dart';
 import '../../auth/data/models/user_model.dart';
 import '../../auth/domain/entities/user_entity.dart';
+import '../../documents/driver_document.dart';
 
 /// A driver as the admin sees them.
 class DriverRecord {
   final UserEntity user;
 
-  /// File names of what they sent to be verified.
-  final List<String> documents;
+  /// When they sent each document.
+  final Map<DocumentKind, DateTime> documents;
 
-  const DriverRecord({required this.user, this.documents = const []});
+  const DriverRecord({required this.user, this.documents = const {}});
+
+  List<DocumentKind> get missing => [
+        for (final kind in DocumentKind.values)
+          if (!documents.containsKey(kind)) kind,
+      ];
 
   factory DriverRecord.fromJson(Map<String, dynamic> json) => DriverRecord(
         user: UserModel.fromJson(json),
-        documents: [
-          for (final document in json['documents'] as List? ?? const []) document['filename'].toString(),
-        ],
+        documents: sentDocuments(json['documents']),
       );
 }
 

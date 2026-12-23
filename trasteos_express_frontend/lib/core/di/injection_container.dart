@@ -15,6 +15,7 @@ import '../../features/maps/data/datasources/maps_remote_datasource.dart';
 import '../../features/maps/presentation/cubit/map_cubit.dart';
 
 import '../../features/admin/data/admin_remote_datasource.dart';
+import '../../features/documents/documents_remote_datasource.dart';
 import '../../features/services/data/services_remote_datasource.dart';
 import '../../features/services/presentation/cubit/trip_cubit.dart';
 import '../../features/location/driver_location_publisher.dart';
@@ -87,6 +88,7 @@ Future<void> initializeDependencies() async {
   // ────────────────────────────────────────────
   sl.registerLazySingleton(() => ServicesRemoteDatasource(apiClient: sl<ApiClient>()));
   sl.registerLazySingleton(() => AdminRemoteDatasource(apiClient: sl<ApiClient>()));
+  sl.registerLazySingleton(() => DocumentsRemoteDatasource(apiClient: sl<ApiClient>()));
   sl.registerLazySingleton(
     () => DriverLocationPublisher(datasource: sl<ServicesRemoteDatasource>()),
   );

@@ -15,7 +15,7 @@ DriverRecord driver(String id, String name, {List<String> documents = const []})
       'role': 'DRIVER',
       'vehicle': {'plate': 'ABC123', 'brand': 'Chevrolet', 'model': 'NHR'},
       'vehicleType': 'CAMIONETA',
-      'documents': [for (final name in documents) {'filename': name}],
+      'documents': [for (final kind in documents) {'kind': kind, 'uploadedAt': '2026-12-22T15:00:00Z'}],
     });
 
 void main() {
@@ -43,14 +43,16 @@ void main() {
 
   testWidgets('approves a driver only after confirming', (tester) async {
     when(() => datasource.listDrivers(approved: false))
-        .thenAnswer((_) async => [driver('d1', 'Luis Mora', documents: ['licencia.pdf'])]);
+        .thenAnswer((_) async => [driver('d1', 'Luis Mora', documents: ['LICENSE', 'SOAT'])]);
     when(() => datasource.setApproval('d1', true)).thenAnswer((_) async {});
     await show(tester);
     expect(find.text('ABC123 · Chevrolet · NHR · Camioneta'), findsOneWidget);
-    expect(find.text('licencia.pdf'), findsOneWidget);
+    expect(find.text('Enviado el 22 dic 2026'), findsNWidgets(2));
+    expect(find.text('No lo ha enviado'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tap(tester, 'Aprobar');
+    expect(find.textContaining('Todavía no ha enviado: Tarjeta de propiedad.'), findsOneWidget);
     await tap(tester, 'Ahora no');
     verifyNever(() => datasource.setApproval(any(), any()));
 
@@ -68,7 +70,7 @@ void main() {
     when(() => datasource.setApproval('d1', false)).thenAnswer((_) async => throw Exception('offline'));
     await show(tester);
     await tap(tester, 'Aprobados');
-    expect(find.text('No ha enviado documentos'), findsOneWidget);
+    expect(find.text('No lo ha enviado'), findsNWidgets(3));
     await tap(tester, 'Suspender');
     await tap(tester, 'Sí, suspender');
     verify(() => datasource.setApproval('d1', false)).called(1);

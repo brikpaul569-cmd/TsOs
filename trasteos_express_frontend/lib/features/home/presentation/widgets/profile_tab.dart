@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/config/app_theme.dart';
 import '../../../../core/utils/vehicle_label.dart';
 import '../../../../core/widgets/app_badge.dart';
@@ -129,7 +130,7 @@ class _ProfileTabState extends State<ProfileTab> {
                 child: ListTile(
                   leading: Icon(Icons.hourglass_top_outlined, color: AppColors.warning),
                   title: Text('Tu cuenta está en revisión'),
-                  subtitle: Text('Podrás recibir viajes cuando la aprobemos.'),
+                  subtitle: Text('Envía tus documentos y podrás recibir viajes cuando la aprobemos.'),
                 ),
               ),
             ],
@@ -153,6 +154,14 @@ class _ProfileTabState extends State<ProfileTab> {
                       leading: const Icon(Icons.local_shipping_outlined),
                       title: Text(vehicle.isEmpty ? 'Tu vehículo' : vehicle),
                       subtitle: Text([plate, vehicleLabel(user.vehicleType)].nonNulls.join(' · ')),
+                    ),
+                  if (user.isDriver)
+                    ListTile(
+                      leading: const Icon(Icons.description_outlined),
+                      title: const Text('Mis documentos'),
+                      subtitle: const Text('Licencia, tarjeta de propiedad y SOAT'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => context.push('/documents'),
                     ),
                 ],
               ),

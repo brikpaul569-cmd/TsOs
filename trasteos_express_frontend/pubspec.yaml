@@ -45,6 +45,7 @@ dependencies:
   # ── UI / Material ──
   cupertino_icons: ^1.0.8
   url_launcher: ^6.3.0
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:
@@ -55,6 +56,7 @@ dev_dependencies:
   mocktail: ^1.0.4
   google_maps_flutter_platform_interface: ^2.18.0
   geolocator_platform_interface: ^4.2.6
+  image_picker_platform_interface: ^2.11.2
 
 flutter:
   uses-material-design: true

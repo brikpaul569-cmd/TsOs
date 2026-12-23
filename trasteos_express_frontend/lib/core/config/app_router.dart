@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
+import '../../features/documents/documents_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/maps/presentation/screens/tracking_map_screen.dart';
 import '../../features/services/presentation/screens/request_service_screen.dart';
@@ -67,6 +68,11 @@ abstract final class AppRouter {
         path: '/open-moves',
         name: 'openMoves',
         builder: (context, state) => const OpenMovesScreen(),
+      ),
+      GoRoute(
+        path: '/documents',
+        name: 'documents',
+        builder: (context, state) => const DocumentsScreen(),
       ),
       GoRoute(
         path: '/driver-offer',

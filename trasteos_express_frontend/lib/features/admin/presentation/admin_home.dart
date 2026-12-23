@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import '../../../core/config/app_theme.dart';
 import '../../../core/di/injection_container.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/utils/schedule_label.dart';
 import '../../../core/utils/vehicle_label.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
+import '../../documents/document_viewer.dart';
+import '../../documents/driver_document.dart';
 import '../data/admin_remote_datasource.dart';
 
 /// Who may drive: the admin approves new drivers and suspends the ones who should not go on.
@@ -57,12 +60,14 @@ class _AdminHomeState extends State<AdminHome> {
   Future<void> _change(DriverRecord driver) async {
     final approve = !_approved;
     final name = driver.user.name;
+    final missing = driver.missing.map((kind) => kind.label).join(', ');
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(approve ? '¿Aprobar a $name?' : '¿Suspender a $name?'),
         content: Text(approve
             ? 'Podrá recibir viajes y ver los datos de los clientes que acepte.'
+                '${missing.isEmpty ? '' : '\n\nTodavía no ha enviado: $missing.'}'
             : 'Dejará de recibir viajes y se liberarán los que tenga reservados. '
                 'Si tiene un viaje en curso, podrá terminarlo.'),
         actions: [
@@ -178,7 +183,6 @@ class _DriverCard extends StatelessWidget {
       user.vehicle?.model,
       vehicleLabel(user.vehicleType),
     ].nonNulls.join(' · ');
-    final documents = driver.documents.isEmpty ? 'No ha enviado documentos' : driver.documents.join(', ');
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -194,13 +198,37 @@ class _DriverCard extends StatelessWidget {
           _line(context, Icons.phone_outlined, user.phone),
           _line(context, Icons.email_outlined, user.email),
           _line(context, Icons.local_shipping_outlined, vehicle),
-          _line(context, Icons.description_outlined, documents),
+          const SizedBox(height: AppSpacing.sm),
+          for (final kind in DocumentKind.values) _document(context, kind),
           const SizedBox(height: AppSpacing.md),
           approved
               ? AppButton.secondary(label: 'Suspender', isLoading: isChanging, onPressed: onChange)
               : AppButton(label: 'Aprobar', isLoading: isChanging, onPressed: onChange),
         ],
       ),
+    );
+  }
+
+  Widget _document(BuildContext context, DocumentKind kind) {
+    final text = Theme.of(context).textTheme;
+    final sentAt = driver.documents[kind];
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      visualDensity: VisualDensity.compact,
+      leading: Icon(
+        sentAt == null ? Icons.error_outline : Icons.description_outlined,
+        color: sentAt == null ? AppColors.warning : AppColors.primary,
+      ),
+      minLeadingWidth: 0,
+      title: Text(kind.label, style: text.titleSmall),
+      subtitle: Text(sentAt == null ? 'No lo ha enviado' : 'Enviado el ${dateLabel(sentAt)}', style: text.bodySmall),
+      trailing: sentAt == null ? null : const Icon(Icons.chevron_right),
+      onTap: sentAt == null
+          ? null
+          : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => DocumentViewer(driverId: driver.user.id, driverName: driver.user.name, kind: kind),
+              )),
     );
   }
 

@@ -254,6 +254,8 @@ class _DriverContentState extends State<_DriverContent> {
     // Also when unavailable: a driver on a trip must hear that it was cancelled.
     context.read<SocketCubit>().connectAndJoinDriver(widget.user.id);
     if (widget.user.available == true) _startPublishing();
+    // They may have been approved since the last time.
+    if (!widget.user.isApproved) context.read<AuthCubit>().refreshUser();
   }
 
   /// Without a position the backend never offers trips, so say so instead of failing silently.
@@ -307,11 +309,35 @@ class _DriverContentState extends State<_DriverContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _AvailabilityCard(
-          isActive: isActive,
-          isLoading: _isUpdatingAvailability,
-          onChanged: _toggleAvailability,
-        ),
+        // Nobody can be available before being approved.
+        if (user.isApproved)
+          _AvailabilityCard(
+            isActive: isActive,
+            isLoading: _isUpdatingAvailability,
+            onChanged: _toggleAvailability,
+          )
+        else
+          AppCard(
+            color: AppColors.accent,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Tu cuenta está en revisión', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: AppSpacing.xs),
+                const Text('Envía una foto de tu licencia, tu tarjeta de propiedad y tu SOAT. '
+                    'Cuando te aprobemos podrás recibir viajes.'),
+                const SizedBox(height: AppSpacing.md),
+                AppButton(
+                  label: 'Mis documentos',
+                  onPressed: () async {
+                    final auth = context.read<AuthCubit>();
+                    await context.push('/documents');
+                    if (!auth.isClosed) await auth.refreshUser();
+                  },
+                ),
+              ],
+            ),
+          ),
 
         ValueListenableBuilder<bool>(
           valueListenable: _location.isFailing,

@@ -4,7 +4,9 @@
  *
  * Usage, from AppTsOs: npm run test:app
  */
+const fs = require('fs');
 const net = require('net');
+const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { MongoMemoryServer } = require('mongodb-memory-server');
@@ -26,6 +28,8 @@ function freePort() {
 async function run() {
   const PORT = await freePort();
   const mongo = await MongoMemoryServer.create();
+  // The server leaves the uploaded photos where it runs.
+  const files = fs.mkdtempSync(path.join(os.tmpdir(), 'trasteos-server-'));
   let server;
   try {
     // These win over the .env file.
@@ -42,7 +46,7 @@ async function run() {
     const admin = spawnSync(process.execPath, ['scripts/create-admin.js'], { cwd: backend, env, stdio: 'inherit' });
     if (admin.status !== 0) return 1;
 
-    server = spawn(process.execPath, ['dist/main'], { cwd: backend, env, stdio: ['ignore', 'ignore', 'inherit'] });
+    server = spawn(process.execPath, [path.join(backend, 'dist/main')], { cwd: files, env, stdio: ['ignore', 'ignore', 'inherit'] });
     for (let i = 0; ; i += 1) {
       const ready = await fetch(`http://127.0.0.1:${PORT}/health`).then((r) => r.ok, () => false);
       if (i === 60 || server.exitCode !== null) throw new Error('The server did not start');
@@ -62,7 +66,11 @@ async function run() {
       test.on('exit', (code) => resolve(code ?? 1));
     });
   } finally {
-    server?.kill();
+    if (server?.exitCode === null) {
+      server.kill();
+      await new Promise((resolve) => server.once('exit', resolve));
+    }
+    fs.rmSync(files, { recursive: true, force: true });
     await mongo.stop();
   }
 }
