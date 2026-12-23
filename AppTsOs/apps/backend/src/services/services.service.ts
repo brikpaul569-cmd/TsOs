@@ -12,6 +12,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Model, Types } from 'mongoose';
 import {
+  DriverCancelReason,
   DriverVehicleType,
   ServiceStatus,
   ServiceType,
@@ -50,6 +51,19 @@ const ACTIVE_TRIP_STATUSES: ServiceStatus[] = [
   ServiceStatus.IN_TRANSIT,
   ServiceStatus.UNLOADING,
 ];
+
+/** Before loading, another driver can still take over. */
+const DRIVER_CANCELLABLE_STATUSES: ServiceStatus[] = [
+  ServiceStatus.DRIVER_ASSIGNED,
+  ServiceStatus.DRIVER_ACCEPTED,
+  ServiceStatus.DRIVER_ARRIVED,
+];
+
+/** Another driver would find the same problem. */
+const TRIP_ENDING_REASONS = [DriverCancelReason.CLIENT_NO_SHOW, DriverCancelReason.NOT_AS_DESCRIBED];
+
+/** The driver cannot take other trips either. */
+const UNFIT_REASONS = [DriverCancelReason.VEHICLE_PROBLEM, DriverCancelReason.PERSONAL_PROBLEM];
 
 /**
  * What each helper is paid for every floor climbed on foot. With the helper fare it averages
@@ -203,7 +217,7 @@ export class ServicesService implements OnModuleInit {
         if (scheduledAt!.getTime() < Date.now() - SCHEDULING.searchGraceMs) {
           await this.giveUpScheduled(id);
         } else {
-          await this.launchSearch(id, ServiceStatus.SCHEDULED);
+          await this.launchSearch(id, { status: ServiceStatus.SCHEDULED });
         }
       } catch (err) {
         // The others must still be searched; this one is tried again on the next run.
@@ -392,6 +406,96 @@ export class ServicesService implements OnModuleInit {
     return this.findOne(id);
   }
 
+  /** The driver leaves a trip before loading. Usually someone else takes it; some reasons end it. */
+  async cancelByDriver(id: string, actor: AuthenticatedUser, reason: DriverCancelReason) {
+    const service = await this.findOne(id);
+    if (!isAssignedDriver(actor, service)) {
+      throw new ForbiddenException('Ya no tienes este viaje');
+    }
+    const driverId = actor.userId;
+    if (reason === DriverCancelReason.CLIENT_NO_SHOW && service.status !== ServiceStatus.DRIVER_ARRIVED) {
+      throw new ConflictException('Primero marca que llegaste al punto de recogida');
+    }
+
+    const mine = { driverId, status: { $in: DRIVER_CANCELLABLE_STATUSES } };
+    const endsTrip = TRIP_ENDING_REASONS.includes(reason);
+    const changed = endsTrip
+      ? await this.serviceModel.findOneAndUpdate(
+        { _id: id, ...mine },
+        { $set: { status: ServiceStatus.CANCELLED, cancelledBy: actor.role, cancelledAt: new Date(), cancelReason: reason } },
+        { new: true },
+      ).exec()
+      : await this.replaceDriver(service, mine, { driverId, at: new Date(), reason });
+    if (!changed) {
+      throw new ConflictException('La carga ya empezó o el viaje ya terminó');
+    }
+
+    if (UNFIT_REASONS.includes(reason)) {
+      await this.takeOffline(driverId);
+    } else {
+      await this.releaseDriver(driverId);
+    }
+    if (endsTrip) {
+      this.servicesGateway.broadcastServiceUpdate(id, {
+        serviceId: id,
+        status: ServiceStatus.CANCELLED,
+        driverId,
+        event: 'cancelledByDriver',
+      });
+    }
+    return { serviceId: id, status: changed.status };
+  }
+
+  /** Opens the trip to others: back to the list if it is still early, a new search otherwise. */
+  private async replaceDriver(
+    service: Service,
+    expected: Record<string, unknown>,
+    bookingReturn: { driverId: string; at: Date; reason: DriverCancelReason },
+  ): Promise<Service | null> {
+    const id = String(service._id);
+    const changes = { $unset: { driverId: 1, acceptedAt: 1 }, $push: { bookingReturns: bookingReturn } };
+    if (!service.scheduledAt || service.scheduledAt <= fromNow(SCHEDULING.searchLeadMs)) {
+      return this.launchSearch(id, expected, changes, bookingReturn.driverId);
+    }
+    const reopened = await this.serviceModel.findOneAndUpdate(
+      { _id: id, ...expected },
+      { ...changes, $set: { status: ServiceStatus.SCHEDULED } },
+      { new: true },
+    ).exec();
+    if (reopened) {
+      this.announceDriverLeft(id, bookingReturn.driverId, ServiceStatus.SCHEDULED);
+    }
+    return reopened;
+  }
+
+  private announceDriverLeft(serviceId: string, driverId: string, status: ServiceStatus): void {
+    this.servicesGateway.removeDriverFromService(serviceId, driverId);
+    this.servicesGateway.broadcastServiceUpdate(serviceId, { serviceId, status, event: 'driverCancelled' });
+  }
+
+  /** The client pays the driver directly; this only records that it happened. */
+  async confirmPayment(id: string, actor: AuthenticatedUser) {
+    const service = await this.findOne(id);
+    if (!isAssignedDriver(actor, service)) {
+      throw new ForbiddenException('Solo el conductor de este viaje puede confirmar el pago');
+    }
+    if (normalizeServiceStatus(service.status) !== ServiceStatus.COMPLETED) {
+      throw new ConflictException('Podrás confirmar el pago cuando termine el trasteo');
+    }
+    const { modifiedCount } = await this.serviceModel.updateOne(
+      { _id: id, paidAt: null },
+      { $set: { paidAt: new Date() } },
+    );
+    if (modifiedCount) {
+      this.servicesGateway.broadcastServiceUpdate(id, {
+        serviceId: id,
+        status: ServiceStatus.COMPLETED,
+        event: 'paymentReceived',
+      });
+    }
+    return { serviceId: id, paid: true };
+  }
+
   /** Scheduled moves this driver could book. Says nothing that identifies the client or their home. */
   async findOpenForDriver(driverId: string) {
     const vehicleType = await this.approvedVehicleType(driverId);
@@ -411,6 +515,7 @@ export class ServicesService implements OnModuleInit {
       destinationArea: areaOf(service.destinationAddress),
       vehicleType: service.vehicleType,
       totalPrice: service.totalPrice,
+      paymentMethod: service.paymentMethod,
       helpersCount: service.helpersCount,
       inventorySummary: this.summarizeInventory(service),
     }));
@@ -756,21 +861,21 @@ export class ServicesService implements OnModuleInit {
     if (running) {
       return running;
     }
-    return this.launchSearch(serviceId, service.status);
+    // Null if it was cancelled or assigned in the meantime: there is nothing to search for.
+    return (await this.launchSearch(serviceId, { status: service.status })) ?? this.findOne(serviceId);
   }
 
-  private async launchSearch(serviceId: string, currentStatus: Service['status']): Promise<Service> {
-    const search = this.beginSearch(serviceId, currentStatus);
-    this.runningSearches.set(serviceId, search);
-    try {
-      return await search;
-    } catch (err) {
-      this.runningSearches.delete(serviceId);
-      throw err;
-    }
-  }
-
-  private async beginSearch(serviceId: string, currentStatus: Service['status']): Promise<Service> {
+  /**
+   * Starts a search if the service is still as `expected`, applying `changes` in the same write.
+   * With `leavingDriverId`, it replaces that driver.
+   */
+  private async launchSearch(
+    serviceId: string,
+    expected: Record<string, unknown>,
+    changes: Record<string, unknown> = {},
+    leavingDriverId?: string,
+  ): Promise<Service | null> {
+    const startedAt = new Date();
     const assignment = {
       strategy: 'BATCH_NEAREST',
       batchSize: this.assignmentBatchSize,
@@ -781,19 +886,37 @@ export class ServicesService implements OnModuleInit {
       offeredDriverIds: [],
       rejectedDriverIds: [],
       expiredDriverIds: [],
-      startedAt: new Date(),
-      expiresAt: new Date(Date.now() + this.maxAssignmentMs),
+      startedAt,
+      expiresAt: new Date(startedAt.getTime() + this.maxAssignmentMs),
     };
 
-    const updatedService = await this.serviceModel.findOneAndUpdate(
-      { _id: serviceId, status: currentStatus },
-      { $set: { status: ServiceStatus.SEARCHING_DRIVER, assignment } },
+    // Registered before the write, so that a repeated request joins this search.
+    const search = this.serviceModel.findOneAndUpdate(
+      { _id: serviceId, ...expected },
+      { ...changes, $set: { status: ServiceStatus.SEARCHING_DRIVER, assignment } },
       { new: true },
     ).exec();
+    const running = search.then((service) => service ?? this.findOne(serviceId));
+    running.catch(() => undefined);
+    this.runningSearches.set(serviceId, running);
+    // A newer search may have taken its place.
+    const finish = () => {
+      if (this.runningSearches.get(serviceId) === running) this.runningSearches.delete(serviceId);
+    };
+
+    let updatedService: Service | null;
+    try {
+      updatedService = await search;
+    } catch (err) {
+      finish();
+      throw err;
+    }
     if (!updatedService) {
-      // Cancelled or assigned in the meantime: there is nothing to search for.
-      this.runningSearches.delete(serviceId);
-      return this.findOne(serviceId);
+      finish();
+      return null;
+    }
+    if (leavingDriverId) {
+      this.announceDriverLeft(serviceId, leavingDriverId, ServiceStatus.SEARCHING_DRIVER);
     }
     this.servicesGateway.broadcastServiceUpdate(serviceId, {
       serviceId,
@@ -803,11 +926,11 @@ export class ServicesService implements OnModuleInit {
 
     // Runs in the background: an unhandled rejection here would take the whole process down.
     // If it fails, the reconciliation cron closes the search once it expires.
-    this.runAssignmentCascade(serviceId)
+    this.runAssignmentCascade(serviceId, startedAt)
       .catch((err) =>
         this.logger.error(`[assignment] cascade failed for ${serviceId}: ${(err as Error).message}`),
       )
-      .finally(() => this.runningSearches.delete(serviceId));
+      .finally(finish);
     return updatedService;
   }
 
@@ -899,6 +1022,16 @@ export class ServicesService implements OnModuleInit {
     }
   }
 
+  /** Ends a driver's reservation without putting them back on the market. */
+  private async takeOffline(driverId: string): Promise<void> {
+    try {
+      await this.userModel.updateOne({ _id: driverId }, { $set: { available: false }, $unset: { reservedAt: 1 } }).exec();
+      await this.syncDriverAvailability(driverId, false);
+    } catch (err) {
+      this.logger.error(`[assignment] could not take driver ${driverId} offline: ${(err as Error).message}`);
+    }
+  }
+
   /** Mirrors availability on the live location and tells the driver's app. */
   private async syncDriverAvailability(driverId: string, available: boolean): Promise<void> {
     // updatedAt is left alone: refreshing it would keep a stale position alive past its TTL.
@@ -953,16 +1086,22 @@ export class ServicesService implements OnModuleInit {
 
   private async getDriverSummary(driverId: string) {
     const driver = Types.ObjectId.isValid(driverId)
-      ? await this.userModel.findById(driverId).select('name phone vehicle').lean().exec()
+      ? await this.userModel.findById(driverId).select('name phone vehicle rating').lean().exec()
       : null;
-    return { driverId, name: driver?.name, phone: driver?.phone, vehicle: driver?.vehicle };
+    return {
+      driverId,
+      name: driver?.name,
+      phone: driver?.phone,
+      vehicle: driver?.vehicle,
+      rating: driver?.rating || undefined,
+    };
   }
 
   private async getClientContact(userId: string) {
     const user = Types.ObjectId.isValid(userId)
-      ? await this.userModel.findById(userId).select('name phone').lean().exec()
+      ? await this.userModel.findById(userId).select('name phone rating').lean().exec()
       : null;
-    return user ? { name: user.name, phone: user.phone } : undefined;
+    return user ? { name: user.name, phone: user.phone, rating: user.rating || undefined } : undefined;
   }
 
   async setDriverAvailability(userId: string, available: boolean) {
@@ -1076,8 +1215,14 @@ export class ServicesService implements OnModuleInit {
     return updatedLocation;
   }
 
-  private async runAssignmentCascade(serviceId: string): Promise<void> {
+  /** `searchStartedAt` identifies this search: it stops if another one replaced it. */
+  private async runAssignmentCascade(serviceId: string, searchStartedAt: Date): Promise<void> {
     const startedAt = Date.now();
+    const isOver = (service: Service) =>
+      normalizeServiceStatus(service.status as ServiceStatus) !== ServiceStatus.SEARCHING_DRIVER
+      || !!service.driverId
+      || service.assignment?.startedAt?.getTime() !== searchStartedAt.getTime();
+    let clientRating: number | undefined;
 
     for (let radiusIndex = 0; radiusIndex < this.assignmentRadiiMeters.length; radiusIndex += 1) {
       if (Date.now() - startedAt >= this.maxAssignmentMs) {
@@ -1086,9 +1231,10 @@ export class ServicesService implements OnModuleInit {
       }
 
       const service = await this.findOne(serviceId);
-      if (normalizeServiceStatus(service.status as ServiceStatus) !== ServiceStatus.SEARCHING_DRIVER || service.driverId) {
+      if (isOver(service)) {
         return;
       }
+      clientRating ??= (await this.getClientContact(service.userId))?.rating;
 
       const radiusMeters = this.assignmentRadiiMeters[radiusIndex];
       const excludedDriverIds = new Set([
@@ -1122,6 +1268,7 @@ export class ServicesService implements OnModuleInit {
         {
           _id: serviceId,
           status: ServiceStatus.SEARCHING_DRIVER,
+          'assignment.startedAt': searchStartedAt,
           $or: [{ driverId: { $exists: false } }, { driverId: null }],
         },
         {
@@ -1159,6 +1306,8 @@ export class ServicesService implements OnModuleInit {
           destinationAddress: service.destinationAddress,
           vehicleType: service.vehicleType,
           totalPrice: service.totalPrice,
+          paymentMethod: service.paymentMethod,
+          clientRating,
           helpersCount: service.helpersCount,
           scheduledAt: service.scheduledAt?.toISOString(),
           inventorySummary: this.summarizeInventory(service),
@@ -1168,7 +1317,7 @@ export class ServicesService implements OnModuleInit {
       await this.delay(this.batchTimeoutMs);
 
       const afterBatch = await this.findOne(serviceId);
-      if (normalizeServiceStatus(afterBatch.status as ServiceStatus) !== ServiceStatus.SEARCHING_DRIVER || afterBatch.driverId) {
+      if (isOver(afterBatch)) {
         for (const driverId of driverIds) {
           if (driverId !== afterBatch.driverId) {
             this.servicesGateway.broadcastDriverOfferTaken(driverId, {
@@ -1182,7 +1331,7 @@ export class ServicesService implements OnModuleInit {
       }
 
       await this.serviceModel.updateOne(
-        { _id: serviceId, status: ServiceStatus.SEARCHING_DRIVER },
+        { _id: serviceId, status: ServiceStatus.SEARCHING_DRIVER, 'assignment.startedAt': searchStartedAt },
         {
           $unset: { 'assignment.activeOfferBatchId': '' },
           $addToSet: { 'assignment.expiredDriverIds': { $each: driverIds } },

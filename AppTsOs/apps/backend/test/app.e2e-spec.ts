@@ -559,6 +559,192 @@ describe('Trasteos API (e2e)', () => {
       });
     });
 
+    describe('cancellation by the driver', () => {
+      const giveUp = (id: string, driver: Session, reason: string) =>
+        call('POST', `/services/${id}/driver-cancel`, driver, { reason });
+      const isAvailable = async (driver: Session) => (await call('GET', '/drivers/me', driver)).body.available;
+      const cancel = (id: string) => call('POST', `/services/${id}/cancel`, client);
+
+      it('looks for another driver at once, with a single search', async () => {
+        const id = await offerTrip();
+        await respond(id, driverA);
+        const seesClient = await connect(client);
+        await seesClient.emitWithAck('joinService', id);
+        const events: any[] = [];
+        seesClient.on('serviceUpdated', (e: any) => events.push(e));
+        const offered = await connect(driverB);
+        await offered.emitWithAck('joinDriver', driverB.id);
+        const offers: any[] = [];
+        offered.on('driver:offerReceived', (e: any) => offers.push(e));
+        const former = await connect(driverA);
+        await former.emitWithAck('joinService', id);
+        const heard: any[] = [];
+        former.on('driverAccepted', (e: any) => heard.push(e));
+
+        expect((await giveUp(id, driverA, 'TOO_FAR')).status).toBe(200);
+        await new Promise((r) => setTimeout(r, 400));
+        const { body } = await call('GET', `/services/${id}`, client);
+        expect(body).toMatchObject({ status: 'SEARCHING_DRIVER', driver: null });
+        expect(body.assignment.offeredDriverIds).toEqual([driverB.id]);
+        expect(offers.map((o) => o.serviceId)).toEqual([id]);
+        expect(events[0]).toMatchObject({ status: 'SEARCHING_DRIVER', event: 'driverCancelled' });
+        expect(await isAvailable(driverA)).toBe(true);
+        expect((await call('GET', `/services/${id}`, driverA)).status).toBe(403);
+
+        expect((await respond(id, driverB)).status).toBe(201);
+        await new Promise((r) => setTimeout(r, 100));
+        expect(heard).toEqual([]);
+        expect((await call('GET', `/services/${id}`, client)).body.driver.driverId).toBe(driverB.id);
+        await cancel(id);
+      });
+
+      it('leaves a search that was replaced without effect on the new one', async () => {
+        const { ServicesService } = await import('../src/services/services.service');
+        const service = app.get(ServicesService) as any;
+        const { batchTimeoutMs } = service;
+        service.batchTimeoutMs = 2000;
+        try {
+          const id = await offerTrip();
+          await respond(id, driverA);
+          await new Promise((r) => setTimeout(r, 1000));
+          await giveUp(id, driverA, 'TOO_FAR');
+          await new Promise((r) => setTimeout(r, 300));
+          const before = (await call('GET', `/services/${id}`, client)).body.assignment;
+          // Meanwhile the first search wakes up; the second one is still waiting for its answer.
+          await new Promise((r) => setTimeout(r, 1000));
+          const after = (await call('GET', `/services/${id}`, client)).body;
+          expect(before.offeredDriverIds).toEqual([driverB.id]);
+          expect(after.assignment).toEqual(before);
+          await cancel(id);
+        } finally {
+          service.batchTimeoutMs = batchTimeoutMs;
+        }
+      });
+
+      it('takes the driver offline when they cannot work', async () => {
+        const id = await offerTrip();
+        await respond(id, driverA);
+        expect((await giveUp(id, driverA, 'VEHICLE_PROBLEM')).status).toBe(200);
+        expect(await isAvailable(driverA)).toBe(false);
+        await cancel(id);
+        await goOnline(driverA);
+      });
+
+      it('ends the trip when the client does not show up, only after arriving', async () => {
+        const id = await offerTrip();
+        await respond(id, driverA);
+        expect((await giveUp(id, driverA, 'CLIENT_NO_SHOW')).status).toBe(409);
+        await setStatus(id, driverA, 'DRIVER_ARRIVED');
+        expect((await giveUp(id, driverA, 'CLIENT_NO_SHOW')).status).toBe(200);
+        expect((await call('GET', `/services/${id}`, client)).body).toMatchObject({
+          status: 'CANCELLED', cancelledBy: 'DRIVER', cancelReason: 'CLIENT_NO_SHOW',
+        });
+        expect(await isAvailable(driverA)).toBe(true);
+      });
+
+      it('is only for the assigned driver, with a known reason and before loading', async () => {
+        const id = await offerTrip();
+        await respond(id, driverA);
+        expect((await giveUp(id, driverB, 'OTHER')).status).toBe(403);
+        expect((await giveUp(id, client, 'OTHER')).status).toBe(403);
+        expect((await giveUp(id, driverA, 'BECAUSE')).status).toBe(400);
+        await setStatus(id, driverA, 'DRIVER_ARRIVED');
+        await setStatus(id, driverA, 'LOADING');
+        expect((await giveUp(id, driverA, 'OTHER')).status).toBe(409);
+        await setStatus(id, admin, 'CANCELLED');
+      });
+    });
+
+    describe('payment and rating', () => {
+      // Later tests expect users nobody has rated.
+      afterAll(async () => {
+        await db.collection('ratings').deleteMany({});
+        await db.collection('users').updateMany({}, { $set: { rating: 0 } });
+      });
+
+      const finish = async (body: Record<string, unknown> = {}) => {
+        const created = await call('POST', '/services', client, serviceBody(body));
+        const id: string = created.body._id;
+        await call('POST', `/services/${id}/start-driver-search`, client);
+        for (let i = 0; i < 100 && (await respond(id, driverA)).status !== 201; i += 1) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        for (const s of ['DRIVER_ARRIVED', 'LOADING', 'IN_TRANSIT', 'UNLOADING', 'COMPLETED']) {
+          expect((await setStatus(id, driverA, s)).status).toBe(200);
+        }
+        return id;
+      };
+      const paid = (id: string, driver: Session) => call('POST', `/services/${id}/payment-received`, driver);
+      const rate = (id: string, who: Session, body: unknown) => call('POST', `/services/${id}/rating`, who, body);
+
+      it('tells the driver how the client pays before they accept', async () => {
+        expect((await call('POST', '/services', client, serviceBody({ paymentMethod: 'CARD' }))).status).toBe(400);
+        const socket = await connect(driverA);
+        await socket.emitWithAck('joinDriver', driverA.id);
+        const offer = new Promise<any>((resolve) => socket.once('driver:offerReceived', resolve));
+        const created = await call('POST', '/services', client, serviceBody({ paymentMethod: 'NEQUI' }));
+        await call('POST', `/services/${created.body._id}/start-driver-search`, client);
+        expect(await offer).toMatchObject({ paymentMethod: 'NEQUI' });
+        await call('POST', `/services/${created.body._id}/cancel`, client);
+        // Older apps do not send it.
+        expect((await call('POST', '/services', client, serviceBody())).body.paymentMethod).toBe('CASH');
+      });
+
+      it('records the payment once, by its driver and after the trip', async () => {
+        const active = await offerTrip();
+        await respond(active, driverA);
+        expect((await paid(active, driverA)).status).toBe(409);
+        await call('POST', `/services/${active}/cancel`, client);
+
+        const id = await finish();
+        expect((await paid(id, driverB)).status).toBe(403);
+        expect((await paid(id, client)).status).toBe(403);
+        const socket = await connect(client);
+        await socket.emitWithAck('joinService', id);
+        const told = new Promise<any>((resolve) => socket.once('serviceUpdated', resolve));
+        expect((await paid(id, driverA)).status).toBe(200);
+        expect(await told).toMatchObject({ status: 'COMPLETED', event: 'paymentReceived' });
+        const { paidAt } = (await call('GET', `/services/${id}`, client)).body;
+        expect(paidAt).toBeTruthy();
+        expect((await paid(id, driverA)).status).toBe(200);
+        expect((await call('GET', `/services/${id}`, client)).body.paidAt).toBe(paidAt);
+      });
+
+      it('lets each side rate the other once and shows the average', async () => {
+        const first = await finish();
+        const second = await finish();
+        expect((await rate(first, client, { stars: 5, tags: ['PUNCTUAL'], comment: 'Muy bien' })).status).toBe(200);
+        // A repeat, for example after losing the reply, changes nothing.
+        expect((await rate(first, client, { stars: 1 })).body).toMatchObject({ stars: 5 });
+        expect((await rate(second, client, { stars: 4 })).status).toBe(200);
+        expect((await rate(first, driverA, { stars: 3 })).status).toBe(200);
+
+        const seen = (await call('GET', `/services/${first}`, client)).body;
+        expect(seen).toMatchObject({ myRating: 5, driver: { rating: 4.5 } });
+        // Neither side learns what the other said.
+        expect(JSON.stringify((await call('GET', `/services/${first}`, driverA)).body)).not.toContain('Muy bien');
+        expect((await call('GET', `/services/${first}`, driverA)).body.myRating).toBe(3);
+
+        const next = await offerTrip();
+        await respond(next, driverA);
+        expect((await call('GET', `/services/${next}`, driverA)).body.client.rating).toBe(3);
+        await call('POST', `/services/${next}/cancel`, client);
+      });
+
+      it('only accepts ratings of finished trips from their two sides', async () => {
+        const id = await finish();
+        expect((await rate(id, otherClient, { stars: 5 })).status).toBe(403);
+        expect((await rate(id, driverB, { stars: 5 })).status).toBe(403);
+        for (const body of [{}, { stars: 0 }, { stars: 6 }, { stars: 4.5 }, { stars: 5, tags: ['X'] }, { stars: 5, comment: 'a'.repeat(301) }]) {
+          expect((await rate(id, client, body)).status).toBe(400);
+        }
+        const active = await offerTrip();
+        await respond(active, driverA);
+        expect((await rate(active, client, { stars: 5 })).status).toBe(409);
+        await call('POST', `/services/${active}/cancel`, client);
+      });
+    });
+
     it('shows the client contact to the driver only while the trip is active', async () => {
       const id = await offerTrip();
       await respond(id, driverA);
@@ -596,7 +782,9 @@ describe('Trasteos API (e2e)', () => {
       // The daily limit of returned bookings must not carry over between tests.
       afterEach(async () => {
         await models().Service.updateMany({}, { $unset: { bookingReturns: 1 } });
-      });      it.each([['too soon', 1], ['in the past', -5], ['too far ahead', 24 * 61]])('rejects a date %s', async (_name, hours) => {
+      });
+
+      it.each([['too soon', 1], ['in the past', -5], ['too far ahead', 24 * 61]])('rejects a date %s', async (_name, hours) => {
         const res = await call('POST', '/services', client, serviceBody({ scheduledAt: inHours(hours as number) }));
         expect(res.status).toBe(400);
       });

@@ -26,9 +26,9 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | Endpoint | Acceso | Descripción |
 |---|---|---|
 | `POST /services/quote` | Sesión | Cotiza la ruta, el vehículo y los ayudantes. Con `floorOrigin`, `floorDestination`, `elevatorOrigin` y `elevatorDestination` suma 17.500 por ayudante y piso de escaleras (el piso 1 está a nivel de calle) |
-| `POST /services` | Cliente | Crea el servicio. **El precio lo calcula el servidor**; cualquier `totalPrice` enviado se ignora. Los pisos y ascensores van en `inventory`; `notes` (300 caracteres) solo lo ve el conductor asignado |
+| `POST /services` | Cliente | Crea el servicio. **El precio lo calcula el servidor**; cualquier `totalPrice` enviado se ignora. Los pisos y ascensores van en `inventory`; `notes` (300 caracteres) solo lo ve el conductor asignado. `paymentMethod`: `CASH` (por defecto), `NEQUI` o `DAVIPLATA`; el pago es directo entre las partes |
 | `GET /services` | Sesión | Cliente: los suyos. Conductor: los asignados. Admin: todos |
-| `GET /services/:id` | Participantes y admin | Servicio más el resumen `driver` (nombre, teléfono, vehículo). El conductor asignado recibe además `client` (nombre, teléfono) mientras el viaje está activo |
+| `GET /services/:id` | Participantes y admin | Servicio más `myRating` y el resumen `driver` (nombre, teléfono, vehículo, calificación). El conductor asignado recibe además `client` (nombre, teléfono) mientras el viaje está activo |
 | `POST /services/:id/start-driver-search` | Dueño y admin | Inicia la búsqueda por radios. Repetirla no abre una segunda |
 | `POST /services/:id/driver-response` | Conductor con oferta | `accept` (boolean). Solo un conductor puede ganar el servicio |
 | `PATCH /services/:id/status` | Conductor asignado y admin | Avanza el viaje. 409 si el estado cambió entretanto |
@@ -36,6 +36,9 @@ Límite: 20 solicitudes por minuto por cliente; al superarlo responde 429.
 | `POST /services/:id/book` | Conductor aprobado | Reserva un trasteo programado. 409 si ya no está disponible o hay otra reserva a menos de 4 horas |
 | `DELETE /services/:id/book` | Conductor que lo reservó | Lo devuelve a la lista. No podrá volver a reservarlo, y con 3 devoluciones en 24 horas no podrá reservar otros. 409 si ya empezó |
 | `POST /services/:id/cancel` | Dueño | Cancela antes de `LOADING`, libera al conductor y retira las ofertas. Repetirla no falla. 409 si la carga ya empezó o el viaje terminó |
+| `POST /services/:id/driver-cancel` | Conductor asignado | Deja el viaje antes de `LOADING` con un `reason`. `VEHICLE_PROBLEM`, `PERSONAL_PROBLEM`, `TOO_FAR` y `OTHER` buscan otro conductor (los dos primeros además lo ponen fuera de línea). `CLIENT_NO_SHOW` (solo tras `DRIVER_ARRIVED`) y `NOT_AS_DESCRIBED` terminan el viaje |
+| `POST /services/:id/payment-received` | Conductor asignado | Registra `paidAt` cuando el trasteo ya terminó. Repetirla no cambia nada |
+| `POST /services/:id/rating` | Cliente y conductor del viaje | `stars` (1 a 5), `tags` y `comment` (300 caracteres) opcionales, solo tras `COMPLETED`. La primera calificación es la que cuenta. La otra parte solo ve el promedio |
 | `POST /services/:id/assign-driver` | Admin | Asigna un conductor manualmente; el conductor debe confirmar |
 | `POST /services/search-drivers` | Cliente | Conductores cercanos. `maxDistanceMeters` entre 1 y 50000 |
 | `POST /services/driver/location` | Conductor | Publica su posición. **Caduca a los 5 minutos**: hay que reenviarla aunque no se mueva |
@@ -65,4 +68,5 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='<12 o más caracteres>' npm run cr
 La conexión exige el JWT en `auth.token`. El cliente se une con `joinService` (solo participantes) o `joinDriver` (solo el propio conductor) y debe volver a unirse tras cada reconexión.
 
 - Sala del servicio: `serviceUpdated`, `driverAssigned`, `driverAccepted`, `driverArrived`, `loadingStarted`, `inTransit`, `unloadingStarted`, `serviceCompleted`, `driverLocation` (incluye `serviceId`), `service:batchExpanded`, `service:noDriversAvailable`, `service:canceledByTimeout`.
+- `serviceUpdated` incluye en `event` lo que pasó: `driverCancelled`, `cancelledByDriver`, `paymentReceived`, `bookingReturned`.
 - Sala del conductor: `serviceUpdated` con `event: cancelledByClient` si el cliente cancela, `driver:offerReceived`, `driver:offerExpired`, `driver:offerTaken`, `driver:availabilityChanged`.

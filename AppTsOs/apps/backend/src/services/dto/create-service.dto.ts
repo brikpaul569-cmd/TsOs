@@ -18,7 +18,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { GeoPointDto } from './geo-point.dto';
-import { ServiceType } from '@trasteos/shared';
+import { PaymentMethod, ServiceType } from '@trasteos/shared';
 import { MAX_FLOOR } from './quote-service.dto';
 
 class LargeInventoryItemDto {
@@ -152,6 +152,11 @@ export class CreateServiceDto {
   @MaxLength(300)
   @IsOptional()
   notes?: string;
+
+  @ApiPropertyOptional({ enum: PaymentMethod, default: PaymentMethod.CASH })
+  @IsEnum(PaymentMethod)
+  @IsOptional()
+  paymentMethod?: PaymentMethod;
 
   @ApiPropertyOptional({ example: '2027-01-15T13:00:00.000Z', description: 'Entre 2 horas y 60 días después' })
   @IsISO8601({ strict: true })

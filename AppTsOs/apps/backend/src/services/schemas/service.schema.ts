@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
-import { ServiceStatus, ServiceType, UserRole } from '@trasteos/shared';
+import { DriverCancelReason, PaymentMethod, ServiceStatus, ServiceType, UserRole } from '@trasteos/shared';
 
 @Schema({ _id: false })
 export class LargeInventoryItem {
@@ -134,9 +134,20 @@ export class Service extends Document {
   @Prop({ required: false })
   nextSearchAt?: Date;
 
-  /** Drivers who booked it and did not do it. Internal: never part of a response. */
-  @Prop({ type: [{ _id: false, driverId: String, at: Date }], default: undefined, select: false })
-  bookingReturns?: { driverId: string; at: Date }[];
+  /** Drivers who booked or accepted it and did not do it. Internal: never part of a response. */
+  @Prop({ type: [{ _id: false, driverId: String, at: Date, reason: String }], default: undefined, select: false })
+  bookingReturns?: { driverId: string; at: Date; reason?: DriverCancelReason }[];
+
+  /** Only when the driver ended the trip. */
+  @Prop({ required: false, type: String, enum: DriverCancelReason })
+  cancelReason?: DriverCancelReason;
+
+  @Prop({ type: String, enum: PaymentMethod, default: PaymentMethod.CASH })
+  paymentMethod: PaymentMethod;
+
+  /** When the driver confirmed having been paid. */
+  @Prop({ required: false })
+  paidAt?: Date;
 
   @Prop({ required: false, type: String, enum: UserRole })
   cancelledBy?: UserRole;

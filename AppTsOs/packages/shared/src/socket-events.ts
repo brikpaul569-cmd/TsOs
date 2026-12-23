@@ -1,5 +1,6 @@
 import type { ServiceStatus } from './enums/service-status.enum';
 import type { DriverVehicleType } from './enums/driver-vehicle-type.enum';
+import type { PaymentMethod } from './enums/trip-closing.enum';
 
 export interface DriverVehicleData {
   plate?: string;
@@ -13,6 +14,7 @@ export interface DriverAssignedPayload {
     driverId: string;
     name?: string;
     phone?: string;
+    rating?: number;
     vehicle?: DriverVehicleData;
   };
 }
@@ -39,6 +41,9 @@ export interface DriverOfferPayload {
   destinationAddress?: string;
   vehicleType?: string;
   totalPrice?: number;
+  paymentMethod?: PaymentMethod;
+  /** Average given by other drivers. Absent while the client has none. */
+  clientRating?: number;
   helpersCount?: 0 | 1 | 2;
   /** Only for moves that were scheduled in advance. */
   scheduledAt?: string;

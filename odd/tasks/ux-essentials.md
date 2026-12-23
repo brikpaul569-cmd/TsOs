@@ -11,6 +11,7 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 - **S5** (user, 2026-12-22): "seria 80 mil pesos colombiano aparte del acarreo es decir si es un ayudante y cantidad de pisos pero eso es un promedio". Chosen rule: "Se mantiene la tarifa del ayudante y cada piso de escaleras suma 17.500 por ayudante." Example: medium vehicle, one helper, third floor without elevator: 45.000 + 2 × 17.500 = 80.000. Assumptions: floor 1 is street level; pickup and delivery add up; without helpers nothing is charged because nobody is hired to carry.
 - **S6**: the client lists large items and leaves notes. The driver sees floors and large items before accepting, and the notes only afterwards, since they may hold personal details. Large items do not change the price.
 - **S7** (user, 2026-12-22): "si porfa" to: "Con anticipación (recomendado): el cliente reserva y los conductores ven los trasteos programados y los aceptan días antes." Assumptions: 2 hours to 60 days ahead; priced for the time of the move; approved drivers with a suitable vehicle see an open list without exact address, client or notes; a booking does not take the driver off the market; two bookings of one driver are at least 4 hours apart; the driver can start up to 3 hours before and can give the booking back; without a driver 45 minutes before, the normal search runs every 5 minutes until 30 minutes past the time.
+- **S8** (user, 2026-12-22): "puedes basarte en el flujo de uber masomenos ?", in answer to: payment method (cash, Nequi or Daviplata, chosen by the client, seen by the driver before accepting, receipt confirmed by the driver; paid directly between them), driver cancellation with a reason while the app looks for another driver, and mutual rating with stars and an optional comment. Assumptions: a no-show or a move that is not as described ends the trip; a vehicle or personal problem also takes the driver offline; rating can be skipped and is not editable.
 
 ## Tasks
 
@@ -22,6 +23,8 @@ Objective: close the gaps found in the user experience review, one phase at a ti
 | T4 | S5-S6 | inline | done, in the commit that adds this line: app access step, large items, notes, driver view |
 | T5 | S7 | inline | done, 620f41c: backend scheduled services, open list, booking and fallback search |
 | T6 | S7 | inline | done, in the commit that adds this line: app date choice, open list for drivers, booked trips |
+| T7 | S8 | inline | done, in the commit that adds this line: backend payment method, driver cancellation, rating |
+| T8 | S8 | inline | pending: app payment choice, end of trip, driver cancellation, rating |
 
 Later phases, each to be agreed before it starts: push notifications (needs Firebase); payment method, password recovery, rating, legal pages and account deletion.
 

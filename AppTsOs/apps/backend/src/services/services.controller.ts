@@ -2,10 +2,13 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, UseGuards 
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AssignDriverDto } from './dto/assign-driver.dto';
 import { CreateServiceDto } from './dto/create-service.dto';
+import { DriverCancelDto } from './dto/driver-cancel.dto';
 import { DriverResponseDto } from './dto/driver-response.dto';
 import { QuoteServiceDto } from './dto/quote-service.dto';
+import { RateServiceDto } from './dto/rate-service.dto';
 import { SearchDriversDto } from './dto/search-drivers.dto';
 import { UpdateDriverLocationDto } from './dto/update-driver-location.dto';
+import { RatingsService } from './ratings.service';
 import { ServicesService } from './services.service';
 import { UpdateServiceStatusDto } from './dto/update-service-status.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -20,7 +23,10 @@ import { QuoteResponseDto, DriverSearchResultDto } from './dto/search-response.d
 @ApiBearerAuth('access-token')
 @Controller('services')
 export class ServicesController {
-  constructor(private readonly servicesService: ServicesService) {}
+  constructor(
+    private readonly servicesService: ServicesService,
+    private readonly ratingsService: RatingsService,
+  ) {}
 
   @Post('search-drivers')
   @ApiOperation({ summary: 'Buscar conductores cercanos para un servicio' })
@@ -131,8 +137,9 @@ export class ServicesController {
   @ApiResponse({ status: 200, description: 'Servicio encontrado' })
   @ApiResponse({ status: 403, description: 'Sin acceso a este servicio' })
   @UseGuards(JwtAuthGuard)
-  findOne(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.servicesService.getServiceDetails(id, user);
+  async findOne(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    const details = await this.servicesService.getServiceDetails(id, user);
+    return { ...details, myRating: await this.ratingsService.starsGivenBy(user.userId, id) };
   }
 
   @Patch(':id/status')
@@ -157,6 +164,39 @@ export class ServicesController {
   @Roles(UserRole.USER)
   cancel(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.servicesService.cancelByClient(id, user);
+  }
+
+  @Post(':id/driver-cancel')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Dejar un viaje antes de la carga; según el motivo se busca otro conductor o termina' })
+  @ApiResponse({ status: 409, description: 'La carga ya empezó, o falta marcar la llegada para reportar ausencia' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.DRIVER)
+  driverCancel(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() { reason }: DriverCancelDto,
+  ) {
+    return this.servicesService.cancelByDriver(id, user, reason);
+  }
+
+  @Post(':id/payment-received')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Confirmar que el cliente pagó al conductor' })
+  @ApiResponse({ status: 409, description: 'El trasteo no ha terminado' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.DRIVER)
+  paymentReceived(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.servicesService.confirmPayment(id, user);
+  }
+
+  @Post(':id/rating')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Calificar a la otra parte de un trasteo terminado' })
+  @ApiResponse({ status: 409, description: 'El trasteo no ha terminado' })
+  @UseGuards(JwtAuthGuard)
+  async rate(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser, @Body() rateServiceDto: RateServiceDto) {
+    return this.ratingsService.rate(await this.servicesService.findOne(id), user, rateServiceDto);
   }
 
   @Post(':id/driver-response')
