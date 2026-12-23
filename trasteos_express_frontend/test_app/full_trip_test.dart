@@ -168,7 +168,10 @@ void main() {
     // ignore: invalid_use_of_visible_for_testing_member
     FlutterSecureStorage.setMockInitialValues({});
     final files = Directory.systemTemp.createTempSync('trasteos-app-');
-    addTearDown(() => files.deleteSync(recursive: true));
+    addTearDown(() {
+      // The system may have cleaned its temporary folder first.
+      if (files.existsSync()) files.deleteSync(recursive: true);
+    });
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
       (_) async => files.path,
